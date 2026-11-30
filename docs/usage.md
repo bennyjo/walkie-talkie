@@ -45,7 +45,7 @@ When the call can't hear you, or you can't hear its replies, the phone says so. 
 | Hear "something on screen" | The reply had code, a path, or something similar there, which isn't read out. Look, or ask what it is. Don't confirm something you haven't heard |
 | Hear "hasn't started that" | The session has your message, but hasn't started it after 10 seconds. A dialog may be open at the keyboard. It runs when the dialog closes, unless you tap or stop the app |
 | Hear "stopped at the keyboard" | Someone pressed Esc in that session, so it refuses spoken prompts. Say **type it** within 30 seconds to send that message through the session's own prompt box. Over the notice, a lone "type it" is too short to count, so say "yes, type that", or wait for the notice to end. Messages queued after it are dropped, and you hear that they were. This works only in herdr or tmux. In a plain terminal, you hear that it can't reach the terminal |
-| Hear "asking for a permission" | The session needs an answer at the keyboard. Tap to stop the turn |
+| Hear "asking for a permission" | The session needs an answer. Approve or deny it in the Claude app on your phone. The turn waits for you, and a tap would stop it, so don't tap |
 | Hear the warning tone, then "Didn't catch your voice. Say it again." | The [speaker check](#listen-only-to-your-voice) refused the message, so it didn't reach the session. Say it again, with a little more if it was a single word |
 
 While a reply plays or you speak, the phone lowers other audio, such as music, so you hear the voice over it. The audio comes back to full volume about two seconds after both stop.
@@ -256,7 +256,7 @@ Write for the ear:
 
 Some rules always apply, whatever the file says. The rules cover only the reply to the prompt they arrive with. The session leaves out code, commands, file paths, URLs, credentials, and similar text, which the gateway drops anyway. Before anything destructive, it asks you to say one specific word back.
 
-You can also ask by voice. Say something like "talk slower from now on" or "keep your confirmations shorter", and the session edits the file, creating it from the current rules if it's missing, and changes only what you asked, so the change holds for every later reply and session. Changing a file outside its folder may need your permission at the keyboard, and then you hear "asking for a permission".
+You can also ask by voice. Say something like "talk slower from now on" or "keep your confirmations shorter", and the session edits the file, creating it from the current rules if it's missing, and changes only what you asked, so the change holds for every later reply and session. Changing a file outside its folder may need your permission, and then you hear "asking for a permission". Answer it in the Claude app.
 
 ## Troubleshooting
 
