@@ -348,7 +348,7 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
     /** Keeps what the gate learned about the earbuds for the next call, only if it learned something. */
     private void saveLeak(int choice) {
         if (mic == null) return;
-        double leak = mic.leak();
+        double leak = mic.learnedLeak();
         if (TalkGate.learned(leak)) settings(this).edit().putFloat(LEAK + choice, (float) leak).apply();
     }
 

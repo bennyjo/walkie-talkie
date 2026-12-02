@@ -77,9 +77,12 @@ public final class TalkGateTest {
     private static void aCallStartsFromTheLastCallsLeak() {
         TalkGate first = settled(-60);
         for (int i = 0; i < 50 * 30; i++) first.feed(mix(speechLike(-45, i), noise(-60, i)), FRAME, true);
-        double learned = first.leak();
+        double learned = first.learnedLeak();
         check(TalkGate.learned(learned), "a leak that was heard is learned: " + learned);
-        check(!TalkGate.learned(settled(-60).leak()), "a gate that heard no reply learned nothing");
+        check(!TalkGate.learned(settled(-60).learnedLeak()), "a gate that heard no reply learned nothing");
+        TalkGate unused = new TalkGate(TalkGate.startingLeak(learned));
+        for (int i = 0; i < 50 * 4; i++) unused.feed(noise(-60, i), FRAME, false);
+        check(!TalkGate.learned(unused.learnedLeak()), "a call with no reply doesn't pass on the leak it started from");
         check(Math.abs(TalkGate.startingLeak(learned) - (learned - 3)) < 1e-9, "the next call starts 3 dB under it");
         check(!TalkGate.learned(TalkGate.startingLeak(-120)), "nothing saved starts from no leak");
 

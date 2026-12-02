@@ -45,6 +45,7 @@ final class MicPipe implements Runnable {
     private volatile double level = -120;
     private volatile double floor;
     private volatile double leak = -120;
+    private volatile double learnedLeak = -120;
     private volatile int channels;
     private volatile boolean running;
     private volatile boolean open;
@@ -166,6 +167,10 @@ final class MicPipe implements Runnable {
         return leak;
     }
 
+    double learnedLeak() {
+        return learnedLeak;
+    }
+
     /** Which channels carry sound: 1 left, 2 right, 3 both. */
     int channels() {
         return channels;
@@ -237,6 +242,7 @@ final class MicPipe implements Runnable {
             level = Math.max(level, gate.level());
             floor = gate.floor();
             leak = gate.leak();
+            learnedLeak = gate.learnedLeak();
 
             int input = encoder.dequeueInputBuffer(CODEC_WAIT_US);
             if (input >= 0) {

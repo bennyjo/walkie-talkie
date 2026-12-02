@@ -32,6 +32,7 @@ final class TalkGate {
     private int backgroundAt;
     private int backgroundFilled;
     private double leak;
+    private boolean taught;
     private double level = SILENT_DB;
     private double tripLevel = SILENT_DB;
     private int run;
@@ -82,6 +83,7 @@ final class TalkGate {
         }
         run = 0;
         leak = Math.max(leak - LEAK_FALL_DB, Math.min(level, leak + LEAK_RISE_DB));
+        taught = true;
         return false;
     }
 
@@ -89,6 +91,7 @@ final class TalkGate {
     void wasLeak() {
         double assumed = threshold() - LEAK_MARGIN_DB;
         leak = Math.max(leak, Math.min(tripLevel, assumed + LEAK_LESSON_DB));
+        taught = true;
     }
 
     /** A voice has been heard within the last 700 ms, whether or not a reply is sounding. */
@@ -109,6 +112,11 @@ final class TalkGate {
 
     double leak() {
         return leak;
+    }
+
+    /** The leak this gate learned from what it heard, or none if it only has the one it started from. */
+    double learnedLeak() {
+        return taught ? leak : SILENT_DB;
     }
 
     private double threshold() {
