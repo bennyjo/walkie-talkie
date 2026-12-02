@@ -44,7 +44,7 @@ final class MicPipe implements Runnable {
     private final TalkGate gate;
     private volatile double level = -120;
     private volatile double floor;
-    private volatile double leak;
+    private volatile double leak = -120;
     private volatile int channels;
     private volatile boolean running;
     private volatile boolean open;

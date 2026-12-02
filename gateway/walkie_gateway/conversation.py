@@ -640,13 +640,13 @@ class Conversation:
                 metrics.times["dropped"] = 1
             self._report_waiting_prompts()
 
-    def _release_hold(self):
+    def _release_hold(self, heard=True):
         hold, self.hold = self.hold, None
         # A hold that ended with no speech it could use may be the earbuds, so the phone should expect that
         # much leak, voiced or not: the phone's gate has to learn it before the reply can play smoothly.
         # Speech that carried on past the output delay, or was as loud as the owner, may be the owner, whose
         # voice mustn't deafen the phone's gate.
-        leak = hold.mark is None and not self._as_loud_as_owner(hold.levels) \
+        leak = heard and hold.mark is None and not self._as_loud_as_owner(hold.levels) \
             and not self.paused  # that may be whoever the owner is talking to
         self.phone.send_control({"t": "resume", "id": hold.id, "leak": leak})
         if self.played_until > hold.at:  # what the phone kept back still has to play
@@ -1283,7 +1283,7 @@ class Conversation:
             mid_message = self.detector.talking and now - self.last_mic <= MIC_STALE_SECONDS
             if self.hold and now - self.last_mic > MIC_STALE_SECONDS:
                 self.detector.reset()  # unconfirmed, so there's no message to keep
-                self._release_hold()
+                self._release_hold(heard=False)
             if not mid_message and not self.hold and self.phone and self.phone.connected:
                 while self.frames and self.played_until - now < LEAD_SECONDS:
                     if isinstance(self.frames[0][0], Relayed):  # no sound: it marks where a relayed reply ends
