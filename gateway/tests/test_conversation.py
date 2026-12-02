@@ -1631,13 +1631,13 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.conversation.phone_message({"t": "hold", "id": 8})
         self.conversation.last_mic = self.conversation.clock() - module.MIC_STALE_SECONDS - 1
         await self.settle(0.1)
-        self.assertEqual(self.controls("resume"), [{"t": "resume", "id": 8, "leak": False}])
+        self.assertEqual(self.controls("resume"), [{"t": "resume", "id": 8, "leak": True}])
 
-    async def test_a_knock_with_no_speech_in_it_teaches_the_phone_nothing(self):
+    async def test_a_hold_that_ends_with_nothing_voiced_teaches_the_phone_it_was_the_earbuds(self):
         await self.reply_sounding()
         self.conversation.phone_message({"t": "hold", "id": 10})
         await self.hear(QUIET, module.HOLD_WAIT_SECONDS + 0.1)
-        self.assertEqual(self.controls("resume"), [{"t": "resume", "id": 10, "leak": False}])
+        self.assertEqual(self.controls("resume"), [{"t": "resume", "id": 10, "leak": True}])
 
     async def test_a_tap_during_a_hold_needs_no_resume(self):
         await self.reply_sounding()

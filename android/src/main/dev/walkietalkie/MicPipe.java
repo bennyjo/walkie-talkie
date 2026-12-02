@@ -41,7 +41,7 @@ final class MicPipe implements Runnable {
     private final GatewayLink link;
     private final SpeakerPipe speaker;
     private final Listener listener;
-    private final TalkGate gate = new TalkGate();
+    private final TalkGate gate;
     private volatile double level = -120;
     private volatile double floor;
     private volatile double leak;
@@ -53,7 +53,9 @@ final class MicPipe implements Runnable {
     private volatile AudioRecord record;
     private Thread thread;
 
-    MicPipe(Context context, GatewayLink link, SpeakerPipe speaker, Listener listener) {
+    /** The gate starts from startLeak, the leak the last call on this mic ended with, or less than -100 for none. */
+    MicPipe(Context context, GatewayLink link, SpeakerPipe speaker, Listener listener, double startLeak) {
+        this.gate = new TalkGate(TalkGate.startingLeak(startLeak));
         this.context = context;
         this.link = link;
         this.speaker = speaker;

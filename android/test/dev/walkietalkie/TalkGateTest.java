@@ -16,6 +16,7 @@ public final class TalkGateTest {
         steadyEarbudLeakNeverTrips();
         loudLeakIsLearnedAfterAFalseTripAndAVoiceStillBeatsIt();
         oneFalseAlarmCannotDeafenTheGate();
+        aCallStartsFromTheLastCallsLeak();
         aClickDoesNotTrip();
         rumbleDoesNotTrip();
         losingTheEarbudsIsDetectedAndNothingElseIs();
@@ -71,6 +72,30 @@ public final class TalkGateTest {
         }
         check(trips <= 3, "loud leak is learned within three trips, trips: " + trips);
         check(tripsWithin(gate, -30, 10, 3) >= 0, "a close voice still beats leak the gate has learned");
+    }
+
+    private static void aCallStartsFromTheLastCallsLeak() {
+        TalkGate first = settled(-60);
+        for (int i = 0; i < 50 * 30; i++) first.feed(mix(speechLike(-45, i), noise(-60, i)), FRAME, true);
+        double learned = first.leak();
+        check(TalkGate.learned(learned), "a leak that was heard is learned: " + learned);
+        check(!TalkGate.learned(settled(-60).leak()), "a gate that heard no reply learned nothing");
+        check(Math.abs(TalkGate.startingLeak(learned) - (learned - 3)) < 1e-9, "the next call starts 3 dB under it");
+        check(!TalkGate.learned(TalkGate.startingLeak(-120)), "nothing saved starts from no leak");
+
+        TalkGate cold = settled(-60);
+        TalkGate warm = new TalkGate(TalkGate.startingLeak(learned));
+        for (int i = 0; i < 50 * 4; i++) warm.feed(noise(-60, i), FRAME, false);
+        int coldTrips = 0;
+        int warmTrips = 0;
+        for (int i = 0; i < 50 * 5; i++) {
+            short[] frame = mix(speechLike(-45, i), noise(-60, i));
+            if (cold.feed(frame, FRAME, true)) coldTrips++;
+            if (warm.feed(frame, FRAME, true)) warmTrips++;
+        }
+        check(coldTrips > 0, "a call that starts from no leak is tripped by loud earbuds, trips: " + coldTrips);
+        check(warmTrips == 0, "a call that starts from the last leak isn't, trips: " + warmTrips);
+        check(tripsWithin(warm, -30, 10, 6) >= 0, "a close voice still beats the starting leak");
     }
 
     private static void oneFalseAlarmCannotDeafenTheGate() {
