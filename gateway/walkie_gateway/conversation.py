@@ -13,10 +13,11 @@ reply is cut, its turn stops, and the words are the next message. Anything else,
 as a cough, an echo, a short word, or a quieter voice nearby, and the reply resumes.
 Each of these fails toward not stopping a turn. Speech over a reply is also dropped
 as echo if it's five or more words that repeat, in order, what had just played. The
-phone learns to expect that leak from speech that ended inside the output delay, unless
-it was about as loud as the owner, and from words that cut the reply but repeat it.
-Until the owner has spoken, all speech that ended inside the delay teaches it. Other
-speech teaches it nothing, because it may be the owner. A voice too soft for the phone
+phone learns to expect that leak from each hold whose sound ended inside the output
+delay, voiced or not, unless it was about as loud as the owner, and from words that cut
+the reply but repeat it. Until the owner has spoken, all of those teach it. Speech that
+carried on past the delay teaches it nothing, because it may be the owner, and neither
+does a hold that ended because the mic's audio stopped arriving. A voice too soft for the phone
 to hear over the reply stays ignored: anyone still talking as it ends hears the warn
 tone, and those words don't count, because their start is gone. Once a reply has
 played out, with nothing more on its way, speech in its output delay is an ordinary
