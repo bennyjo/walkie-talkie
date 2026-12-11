@@ -117,6 +117,7 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
     private boolean started;
     private MicChoice.Plan plan;
     private boolean inCall;          // this app put Android in call mode, for the headphones' mic
+    private int movedTo = -1;        // the wrong output the speaker was last called back from, or -1
     private long settleUntil;        // a problem is announced only once the routes have had time to settle
     private String announced;        // the spoken notice for the problem now, once it has played
     private String shownText = "";
@@ -429,6 +430,7 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
             settleUntil = SystemClock.elapsedRealtime() + ROUTE_SETTLE_MS;
         }
         plan = next;
+        movedTo = -1;
         if (rebuild) {
             try {
                 mic.stop();
@@ -466,6 +468,13 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
         mic.setOpen(micOk);
         mic.setTalkOver(plan.talkOver);
         speaker.setMuted(!soundOk);
+        if (soundOk) {
+            movedTo = -1;
+        } else if (out != movedTo) {
+            // Once per wrong route, so a route Android won't change doesn't keep breaking up the notices.
+            movedTo = out;
+            speaker.preferAgain(output());
+        }
 
         String text;
         String spoken = null;

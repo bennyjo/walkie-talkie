@@ -172,6 +172,15 @@ final class SpeakerPipe implements Runnable {
     }
 
     /**
+     * Prefers output again after the route moved off it. Android doesn't pass on a preference for the device
+     * a stream already plays on, and ignores the same preference set again, so it's cleared first.
+     */
+    void preferAgain(AudioDeviceInfo output) {
+        prefer(null);
+        prefer(output);
+    }
+
+    /**
      * Replies are silent unless the route is one the mic choice allows, so a reply never plays out of the
      * phone's speaker unless that's the choice. What's already buffered is dropped. Tones and notices still play.
      */
