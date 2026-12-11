@@ -107,8 +107,7 @@ final class MicChoice {
      * choice that isn't in a call, when no headphones, Bluetooth or wired, are connected.
      */
     static Plan plan(int choice, int[] inputs, int[] outputs, int[] callDevices, boolean speakerReplies) {
-        boolean wired = first(WIRED, outputs) >= 0 || (valid(choice) != USB && contains(outputs, USB_HEADSET));
-        boolean speaker = speakerReplies && first(EarbudRoutes.TYPES, outputs) < 0 && !wired;
+        boolean speaker = speakerReplies && first(EarbudRoutes.TYPES, outputs) < 0 && !wiredHeadphones(choice, outputs);
         switch (valid(choice)) {
             case HEADSET: {
                 int device = first(HEADSET_ROUTES, callDevices);
@@ -129,6 +128,11 @@ final class MicChoice {
                 return speaker ? new Plan(USB, false, -1, USB_MICS, PHONE_SPEAKER, false)
                         : new Plan(USB, false, -1, USB_MICS, EarbudRoutes.TYPES, true);
         }
+    }
+
+    /** Whether wired headphones are connected, which keep Speaker replies off. A USB headset is the USB mic's own. */
+    static boolean wiredHeadphones(int choice, int[] outputs) {
+        return first(WIRED, outputs) >= 0 || (valid(choice) != USB && contains(outputs, USB_HEADSET));
     }
 
     /**

@@ -477,9 +477,16 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
             spoken = "Another app has the mic, so I can't hear you.";
         } else if (!soundOk) {
             boolean phone = plan.choice == MicChoice.PHONE;
-            text = phone ? "Replies are silent. They play only in Bluetooth headphones, or on the phone's speaker."
-                    : "Connect your headphones, choose the phone's mic, or turn on Speaker replies. Replies are silent until then.";
-            spoken = phone ? "Replies are silent for now." : "No headphones, so replies are silent.";
+            if (!phone && MicChoice.wiredHeadphones(plan.choice, types(outputs()))) {
+                text = speakerReplies(this)
+                        ? "Replies can't play in wired headphones. Use Bluetooth headphones, or unplug them to hear replies on the speaker."
+                        : "Replies can't play in wired headphones. Use Bluetooth headphones.";
+                spoken = "Replies can't play in wired headphones.";
+            } else {
+                text = phone ? "Replies are silent. They play only in Bluetooth headphones, or on the phone's speaker."
+                        : "Connect your headphones, choose the phone's mic, or turn on Speaker replies. Replies are silent until then.";
+                spoken = phone ? "Replies are silent for now." : "No headphones, so replies are silent.";
+            }
         } else {
             text = link.connected() ? listeningText(plan) : "Connecting to the Mac";
         }

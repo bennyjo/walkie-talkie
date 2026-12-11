@@ -206,6 +206,7 @@ public final class MicChoiceTest {
                 check(on.onSpeaker() == off.onSpeaker() && on.talkOver == off.talkOver
                         && Arrays.equals(on.outputs, off.outputs), "on: wired headphones plan as with the setting off");
                 check(!MicChoice.allowed(on.outputs, wired, out), "on: no reply in the wired headphones");
+                check(MicChoice.wiredHeadphones(choice, out), "wired headphones are reported as such");
                 if (choice != MicChoice.PHONE) {
                     check(!MicChoice.allowed(on.outputs, SPEAKER, out), "on: no reply on the speaker");
                 }
@@ -222,6 +223,8 @@ public final class MicChoiceTest {
         check(MicChoice.allowed(plan.outputs, SPEAKER, out), "on: the speaker route is allowed");
         check(!MicChoice.allowed(plan.outputs, 22, out), "on: not in the USB headset");
         check(MicChoice.allowed(plan.mics, 22, in), "on: the USB headset is the mic sent");
+        check(!MicChoice.wiredHeadphones(MicChoice.USB, out), "the USB mic's own headset isn't wired headphones");
+        check(!MicChoice.wiredHeadphones(MicChoice.USB, PHONE_ONLY_OUT), "no wired headphones with only the speaker");
     }
 
     private static void wavIsReadResampledAndScaled() {
