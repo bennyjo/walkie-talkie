@@ -70,6 +70,7 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
     private static final long ROUTE_SETTLE_MS = 2500; // a headset's call link takes a moment to come up
     private static final String SETTINGS = "settings";
     private static final String MIC = "mic";
+    private static final String SPEAKER_REPLIES = "speakerReplies";
 
     /** What the screen shows. Written here, read by MainActivity. */
     static final class Status {
@@ -116,6 +117,7 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
     private boolean started;
     private MicChoice.Plan plan;
     private boolean inCall;          // this app put Android in call mode, for the headphones' mic
+    private int movedTo = -1;        // the wrong output the speaker was last called back from, or -1
     private long settleUntil;        // a problem is announced only once the routes have had time to settle
     private String announced;        // the spoken notice for the problem now, once it has played
     private String shownText = "";
@@ -335,6 +337,17 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
         if (status.running) context.startService(new Intent(context, TalkService.class).setAction(ACTION_MIC));
     }
 
+    /** Whether replies play on the phone's speaker when no headphones are connected, whatever the mic. Off unless turned on. */
+    static boolean speakerReplies(Context context) {
+        return settings(context).getBoolean(SPEAKER_REPLIES, false);
+    }
+
+    /** Saves the setting, and a call on now follows it. */
+    static void setSpeakerReplies(Context context, boolean on) {
+        settings(context).edit().putBoolean(SPEAKER_REPLIES, on).apply();
+        if (status.running) context.startService(new Intent(context, TalkService.class).setAction(ACTION_MIC));
+    }
+
     private static SharedPreferences settings(Context context) {
         return context.getSharedPreferences(SETTINGS, MODE_PRIVATE);
     }
@@ -366,7 +379,7 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
     private MicChoice.Plan newPlan() {
         List<AudioDeviceInfo> call = audio.getAvailableCommunicationDevices();
         return MicChoice.plan(micChoice(this), types(inputs()), types(outputs()),
-                types(call.toArray(new AudioDeviceInfo[0])));
+                types(call.toArray(new AudioDeviceInfo[0])), speakerReplies(this));
     }
 
     /** The input to prefer. In call mode, the call's device decides. */
@@ -417,6 +430,7 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
             settleUntil = SystemClock.elapsedRealtime() + ROUTE_SETTLE_MS;
         }
         plan = next;
+        movedTo = -1;
         if (rebuild) {
             try {
                 mic.stop();
@@ -440,9 +454,9 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
     }
 
     /**
-     * The privacy rules: only the chosen mic is sent, and a reply plays only on the output the choice allows:
-     * the phone's speaker only with the phone's mic and no headphones. A call that can't hear you, or that you
-     * can't hear, says so out loud, on whatever output there is.
+     * The privacy rules: only the chosen mic is sent, and a reply plays only on the output the plan allows.
+     * MicChoice says when that's the phone's speaker. A call that can't hear you, or that you can't hear,
+     * says so out loud, on whatever output there is.
      */
     private void checkRoutes() {
         int in = mic.routedType();
@@ -454,6 +468,13 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
         mic.setOpen(micOk);
         mic.setTalkOver(plan.talkOver);
         speaker.setMuted(!soundOk);
+        if (soundOk) {
+            movedTo = -1;
+        } else if (out != movedTo) {
+            // Once per wrong route, so a route Android won't change doesn't keep breaking up the notices.
+            movedTo = out;
+            speaker.preferAgain(output());
+        }
 
         String text;
         String spoken = null;
@@ -465,9 +486,16 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
             spoken = "Another app has the mic, so I can't hear you.";
         } else if (!soundOk) {
             boolean phone = plan.choice == MicChoice.PHONE;
-            text = phone ? "Replies are silent. They play only in Bluetooth headphones, or on the phone's speaker."
-                    : "Connect your headphones, or choose the phone's mic for its speaker. Replies are silent until then.";
-            spoken = phone ? "Replies are silent for now." : "No headphones, so replies are silent.";
+            if (!phone && MicChoice.wiredHeadphones(plan.choice, types(outputs()))) {
+                text = speakerReplies(this)
+                        ? "Replies can't play in wired headphones. Use Bluetooth headphones, or unplug them to hear replies on the speaker."
+                        : "Replies can't play in wired headphones. Use Bluetooth headphones.";
+                spoken = "Replies can't play in wired headphones.";
+            } else {
+                text = phone ? "Replies are silent. They play only in Bluetooth headphones, or on the phone's speaker."
+                        : "Connect your headphones, choose the phone's mic, or turn on Speaker replies. Replies are silent until then.";
+                spoken = phone ? "Replies are silent for now." : "No headphones, so replies are silent.";
+            }
         } else {
             text = link.connected() ? listeningText(plan) : "Connecting to the Mac";
         }
@@ -529,11 +557,13 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
     private static String listeningText(MicChoice.Plan plan) {
         switch (plan.choice) {
             case MicChoice.HEADSET:
-                return "Listening on the headphones' mic";
+                return plan.onSpeaker() ? "Listening on the headphones' mic, replies on the phone's speaker"
+                        : "Listening on the headphones' mic";
             case MicChoice.PHONE:
                 return plan.onSpeaker() ? "Listening on the phone's mic and speaker" : "Listening on the phone's mic";
             default:
-                return "Listening on the USB mic";
+                return plan.onSpeaker() ? "Listening on the USB mic, replies on the phone's speaker"
+                        : "Listening on the USB mic";
         }
     }
 
