@@ -20,7 +20,8 @@ package dev.walkietalkie;
  *
  * One setting widens where replies play: with "speak replies on the phone's speaker without headphones" on,
  * the USB choice, and the headphones' mic choice with no headset to call through, also play on the phone's
- * speaker when no headphones are connected. That's the phone's mic path's speaker output, with talk-over off.
+ * speaker when no headphones are connected, Bluetooth or wired. Wired headphones only stop the setting: replies
+ * never play in them. That's the phone's mic path's speaker output, with talk-over off.
  * The setting changes no mic rule: what is sent is the same with it on or off.
  *
  * Any other route sends nothing and plays no reply, as before: the phone's mic is never sent unless it's the
@@ -35,6 +36,8 @@ final class MicChoice {
 
     // AudioDeviceInfo's types, which this class can't name without Android.
     static final int BUILTIN_SPEAKER = 2;
+    static final int WIRED_HEADSET = 3;
+    static final int WIRED_HEADPHONES = 4;
     static final int BLUETOOTH_SCO = 7;
     static final int USB_DEVICE = 11;
     static final int BUILTIN_MIC = 15;
@@ -46,6 +49,8 @@ final class MicChoice {
     static final int[] HEADSET_ROUTES = {BLE_HEADSET, BLUETOOTH_SCO};
     static final int[] PHONE_MICS = {BUILTIN_MIC};
     static final int[] PHONE_SPEAKER = {BUILTIN_SPEAKER};
+    /** Wired outputs that count as headphones, so Speaker replies stays off while one is connected. */
+    static final int[] WIRED = {WIRED_HEADSET, WIRED_HEADPHONES, USB_HEADSET};
 
     /** What a call does with one choice and the devices connected now. */
     static final class Plan {
@@ -98,10 +103,10 @@ final class MicChoice {
     /**
      * The plan for a choice, given the types of the inputs and outputs connected now, and of the devices
      * Android offers as a call's device. With speakerReplies, replies also play on the phone's speaker for any
-     * choice that isn't in a call, when no headphones are connected.
+     * choice that isn't in a call, when no headphones, Bluetooth or wired, are connected.
      */
     static Plan plan(int choice, int[] inputs, int[] outputs, int[] callDevices, boolean speakerReplies) {
-        boolean speaker = speakerReplies && first(EarbudRoutes.TYPES, outputs) < 0;
+        boolean speaker = speakerReplies && first(EarbudRoutes.TYPES, outputs) < 0 && first(WIRED, outputs) < 0;
         switch (valid(choice)) {
             case HEADSET: {
                 int device = first(HEADSET_ROUTES, callDevices);
