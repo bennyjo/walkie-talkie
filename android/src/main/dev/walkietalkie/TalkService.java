@@ -454,9 +454,9 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
     }
 
     /**
-     * The privacy rules: only the chosen mic is sent, and a reply plays only on the output the choice allows:
-     * the phone's speaker only with the phone's mic and no headphones. A call that can't hear you, or that you
-     * can't hear, says so out loud, on whatever output there is.
+     * The privacy rules: only the chosen mic is sent, and a reply plays only on the output the plan allows.
+     * MicChoice says when that's the phone's speaker. A call that can't hear you, or that you can't hear,
+     * says so out loud, on whatever output there is.
      */
     private void checkRoutes() {
         int in = mic.routedType();

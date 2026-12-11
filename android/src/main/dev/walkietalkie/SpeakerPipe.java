@@ -17,11 +17,11 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
 /**
- * Opus from the Mac to the headphones, or to the phone's speaker when the phone's mic is chosen and no
- * headphones are there. A silent stream stays open between replies, so Bluetooth is already awake and the
- * first syllable isn't clipped. Normal media playback, except with the headphones' mic, which takes call mode.
- * While muted, replies are silenced here, and the app's own tones and notices still play, on whatever output
- * there is, so a call that can't work is never silent.
+ * Opus from the Mac to the headphones, or to the phone's speaker when MicChoice's plan allows it. A silent
+ * stream stays open between replies, so Bluetooth is already awake and the first syllable isn't clipped. Normal
+ * media playback, except with the headphones' mic, which takes call mode. While muted, replies are silenced
+ * here, and the app's own tones and notices still play, on whatever output there is, so a call
+ * that can't work is never silent.
  */
 final class SpeakerPipe implements Runnable {
     interface Listener {
@@ -181,8 +181,8 @@ final class SpeakerPipe implements Runnable {
     }
 
     /**
-     * Replies are silent unless the route is one the mic choice allows, so a reply never plays out of the
-     * phone's speaker unless that's the choice. What's already buffered is dropped. Tones and notices still play.
+     * Replies are silent unless the route is one MicChoice's plan allows, so a reply never plays out of the
+     * phone's speaker unless the plan says so. What's already buffered is dropped. Tones and notices still play.
      */
     void setMuted(boolean muted) {
         if (muted && !this.muted) flushRequested = true;
