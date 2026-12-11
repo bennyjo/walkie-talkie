@@ -40,6 +40,7 @@ public final class MicChoiceTest {
         speakerRepliesOnKeepsHeadphonesAndCalls();
         speakerRepliesOnStaysSilentWithWiredHeadphones();
         speakerRepliesOnUsbHeadsetMicPlaysOnTheSpeaker();
+        speakerRepliesOnWithWiredOrUsbHeadsetAndBluetoothPlaysInBluetooth();
         wavIsReadResampledAndScaled();
         wavWithAnUnfinishedHeaderReadsToTheEnd();
         notWavIsRefused();
@@ -71,6 +72,7 @@ public final class MicChoiceTest {
     private static void aMicIsListedExactlyWhenItsPlanCanSend() {
         int[] inputTypes = {1, 3, SCO, USB, 12, PHONE_MIC, 22, BLE};
         int[] callTypes = {1, SPEAKER, 3, SCO, 22, BLE};
+        int[] outputTypes = {1, SPEAKER, 3, 4, A2DP, 22, BLE};
         for (int in = 0; in < 1 << inputTypes.length; in++) {
             for (int call = 0; call < 1 << callTypes.length; call++) {
                 int[] inputs = subset(inputTypes, in);
@@ -83,6 +85,26 @@ public final class MicChoiceTest {
                     check(plan.choice == choice, "a missing mic never moves to another");
                     check(MicChoice.contains(offered, choice) == canSend, "listed exactly when its plan can send");
                 }
+                for (int out = 0; out < 1 << outputTypes.length; out++) {
+                    settingChangesOnlyWhereRepliesPlay(inputs, subset(outputTypes, out), callDevices);
+                }
+            }
+        }
+    }
+
+    /** The setting never changes what is sent. A speaker plan has no talk-over and no earbuds or wired headphones. */
+    private static void settingChangesOnlyWhereRepliesPlay(int[] inputs, int[] outputs, int[] callDevices) {
+        for (int choice : new int[] {MicChoice.USB, MicChoice.HEADSET, MicChoice.PHONE}) {
+            MicChoice.Plan on = MicChoice.plan(choice, inputs, outputs, callDevices, true);
+            MicChoice.Plan off = MicChoice.plan(choice, inputs, outputs, callDevices, false);
+            check(Arrays.equals(on.mics, off.mics) && on.call == off.call && on.callDevice == off.callDevice,
+                    "the setting changes no mic, call mode or call device");
+            if (!on.onSpeaker()) continue;
+            check(!on.talkOver, "a speaker plan has talk-over off");
+            check(MicChoice.first(EarbudRoutes.TYPES, outputs) < 0, "a speaker plan has no Bluetooth earbuds connected");
+            if (choice != MicChoice.PHONE) {
+                check(!MicChoice.contains(outputs, 3) && !MicChoice.contains(outputs, 4),
+                        "a speaker plan of the USB or headphones' mic has no 3.5 mm headphones connected");
             }
         }
     }
@@ -215,6 +237,18 @@ public final class MicChoiceTest {
     }
 
     /** On, with the USB mic chosen, a USB headset is that mic's own device, so replies play on the speaker. */
+    /** On, Bluetooth headphones still take the replies when wired headphones or a USB headset are there too. */
+    private static void speakerRepliesOnWithWiredOrUsbHeadsetAndBluetoothPlaysInBluetooth() {
+        int[] wiredAndBluetooth = {SPEAKER, 3, A2DP};
+        MicChoice.Plan wired = MicChoice.plan(MicChoice.USB, WITH_USB_IN, wiredAndBluetooth, NONE, true);
+        check(!wired.onSpeaker() && wired.talkOver && MicChoice.allowed(wired.outputs, A2DP, wiredAndBluetooth),
+                "on: wired and Bluetooth headphones: replies play in Bluetooth");
+        int[] headsetAndBluetooth = {SPEAKER, 22, A2DP};
+        MicChoice.Plan usb = MicChoice.plan(MicChoice.USB, new int[] {PHONE_MIC, 22}, headsetAndBluetooth, NONE, true);
+        check(!usb.onSpeaker() && usb.talkOver && MicChoice.allowed(usb.outputs, A2DP, headsetAndBluetooth),
+                "on: USB headset and Bluetooth headphones: replies play in Bluetooth");
+    }
+
     private static void speakerRepliesOnUsbHeadsetMicPlaysOnTheSpeaker() {
         int[] in = {PHONE_MIC, 22};
         int[] out = {SPEAKER, 22};

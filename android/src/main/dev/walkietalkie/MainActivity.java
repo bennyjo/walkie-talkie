@@ -75,7 +75,7 @@ public class MainActivity extends Activity {
     private static final String CONNECT_WHY = "Your fingerprint lets this phone talk to that session until you stop.";
     private static final String[] MIC_NAMES = {"USB mic", "Headphones' mic", "Phone's mic"}; // by MicChoice
     private static final String[] MIC_TIPS = {
-        "Connect your headphones before you start.",
+        "Connect your headphones before you start, or turn on Speaker replies.",
         "Using their mic makes it a phone call, at call quality.",
         "Replies play in your headphones, or on the phone's speaker if none are connected. "
                 + "On the speaker, wait for a reply to finish, or tap the red dot to stop it.",
