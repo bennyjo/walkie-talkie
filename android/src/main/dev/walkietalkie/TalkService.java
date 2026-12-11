@@ -70,6 +70,7 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
     private static final long ROUTE_SETTLE_MS = 2500; // a headset's call link takes a moment to come up
     private static final String SETTINGS = "settings";
     private static final String MIC = "mic";
+    private static final String SPEAKER_REPLIES = "speakerReplies";
 
     /** What the screen shows. Written here, read by MainActivity. */
     static final class Status {
@@ -335,6 +336,17 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
         if (status.running) context.startService(new Intent(context, TalkService.class).setAction(ACTION_MIC));
     }
 
+    /** Whether replies play on the phone's speaker when no headphones are connected, whatever the mic. Off unless turned on. */
+    static boolean speakerReplies(Context context) {
+        return settings(context).getBoolean(SPEAKER_REPLIES, false);
+    }
+
+    /** Saves the setting, and a call on now follows it. */
+    static void setSpeakerReplies(Context context, boolean on) {
+        settings(context).edit().putBoolean(SPEAKER_REPLIES, on).apply();
+        if (status.running) context.startService(new Intent(context, TalkService.class).setAction(ACTION_MIC));
+    }
+
     private static SharedPreferences settings(Context context) {
         return context.getSharedPreferences(SETTINGS, MODE_PRIVATE);
     }
@@ -366,7 +378,7 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
     private MicChoice.Plan newPlan() {
         List<AudioDeviceInfo> call = audio.getAvailableCommunicationDevices();
         return MicChoice.plan(micChoice(this), types(inputs()), types(outputs()),
-                types(call.toArray(new AudioDeviceInfo[0])));
+                types(call.toArray(new AudioDeviceInfo[0])), speakerReplies(this));
     }
 
     /** The input to prefer. In call mode, the call's device decides. */
@@ -466,7 +478,7 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
         } else if (!soundOk) {
             boolean phone = plan.choice == MicChoice.PHONE;
             text = phone ? "Replies are silent. They play only in Bluetooth headphones, or on the phone's speaker."
-                    : "Connect your headphones, or choose the phone's mic for its speaker. Replies are silent until then.";
+                    : "Connect your headphones, choose the phone's mic, or turn on Speaker replies. Replies are silent until then.";
             spoken = phone ? "Replies are silent for now." : "No headphones, so replies are silent.";
         } else {
             text = link.connected() ? listeningText(plan) : "Connecting to the Mac";
@@ -529,11 +541,13 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
     private static String listeningText(MicChoice.Plan plan) {
         switch (plan.choice) {
             case MicChoice.HEADSET:
-                return "Listening on the headphones' mic";
+                return plan.onSpeaker() ? "Listening on the headphones' mic, replies on the phone's speaker"
+                        : "Listening on the headphones' mic";
             case MicChoice.PHONE:
                 return plan.onSpeaker() ? "Listening on the phone's mic and speaker" : "Listening on the phone's mic";
             default:
-                return "Listening on the USB mic";
+                return plan.onSpeaker() ? "Listening on the USB mic, replies on the phone's speaker"
+                        : "Listening on the USB mic";
         }
     }
 

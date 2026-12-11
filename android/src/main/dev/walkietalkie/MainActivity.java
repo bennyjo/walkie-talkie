@@ -81,6 +81,10 @@ public class MainActivity extends Activity {
                 + "On the speaker, wait for a reply to finish, or tap the red dot to stop it.",
     };
 
+    private static final String SPEAKER_TIP = "Off: with no headphones, replies are silent, unless the phone's mic is "
+            + "chosen. On: they play out loud on the phone's speaker for any mic, and anyone nearby hears them. "
+            + "Talking over a reply is off then, so tap the red dot to stop one.";
+
     private final Handler main = new Handler(Looper.getMainLooper());
     private final PairScreen pairScreen = new PairScreen();
     private Ui ui;
@@ -107,6 +111,9 @@ public class MainActivity extends Activity {
     private LinearLayout emptyCard;
     private LinearLayout sessionsList;
     private LinearLayout homeMicRow;
+    private LinearLayout homeSpeakerRow;
+    private TextView homeSpeakerValue;
+    private TextView homeSpeakerTip;
     private TextView homeMicValue;
     private TextView homeTip;
     private TextView pairedLabel;
@@ -128,6 +135,7 @@ public class MainActivity extends Activity {
     private TextView switchLabel;
     private LinearLayout switchList;
     private TextView talkMicValue;
+    private TextView talkSpeakerValue;
     private AlertDialog micDialog;
     private int[] micsOffered = {MicChoice.PHONE}; // the mics connected now, as the last render saw them
     private LinearLayout voiceRow;
@@ -318,6 +326,12 @@ public class MainActivity extends Activity {
         homeTip = ui.muted("");
         homeTip.setTextSize(14);
         content.addView(homeTip, ui.below(Ui.SPACE_M));
+        homeSpeakerRow = row("Speaker replies", this::toggleSpeakerReplies);
+        homeSpeakerValue = (TextView) homeSpeakerRow.getChildAt(1);
+        content.addView(homeSpeakerRow, ui.below(Ui.SPACE_L));
+        homeSpeakerTip = ui.muted(SPEAKER_TIP);
+        homeSpeakerTip.setTextSize(14);
+        content.addView(homeSpeakerTip, ui.below(Ui.SPACE_M));
 
         // Pushes the footer to the bottom of a short page.
         content.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1f));
@@ -396,6 +410,10 @@ public class MainActivity extends Activity {
         LinearLayout micRow = row("Mic", this::chooseMicDialog);
         talkMicValue = (TextView) micRow.getChildAt(1);
         content.addView(micRow, ui.below(Ui.SPACE_XL));
+
+        LinearLayout speakerRow = row("Speaker replies", this::toggleSpeakerReplies);
+        talkSpeakerValue = (TextView) speakerRow.getChildAt(1);
+        content.addView(speakerRow, ui.below(Ui.SPACE_S));
 
         voiceRow = row("Voice", this::chooseVoiceDialog);
         voiceValue = (TextView) voiceRow.getChildAt(1);
@@ -897,6 +915,16 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    /** Turns replies on the phone's speaker, without headphones, on or off. A call on now follows it. */
+    private void toggleSpeakerReplies() {
+        TalkService.setSpeakerReplies(this, !TalkService.speakerReplies(this));
+        render();
+    }
+
+    private String speakerRepliesName() {
+        return TalkService.speakerReplies(this) ? "On" : "Off";
+    }
+
     /** The chosen mic. Follows the mics connected now, and redraws an open Mic list when one comes or goes. */
     private int chosenMic() {
         int[] offered = TalkService.micsOffered(this);
@@ -1037,6 +1065,9 @@ public class MainActivity extends Activity {
         boolean listed = list != null && list.length() > 0;
         Ui.shown(homeMicRow, listed);
         Ui.shown(homeTip, listed);
+        Ui.shown(homeSpeakerRow, listed);
+        Ui.shown(homeSpeakerTip, listed);
+        show(homeSpeakerValue, speakerRepliesName());
         int mic = chosenMic();
         show(homeMicValue, micName(mic));
         show(homeTip, MicChoice.contains(micsOffered, mic) ? MIC_TIPS[mic] : TalkService.connectMicText(mic));
@@ -1124,6 +1155,7 @@ public class MainActivity extends Activity {
 
         renderSwitchList(status);
         show(talkMicValue, micName(chosenMic()));
+        show(talkSpeakerValue, speakerRepliesName());
 
         JSONObject voices = status.voices;
         JSONArray voiceList = voices == null ? null : voices.optJSONArray("list");

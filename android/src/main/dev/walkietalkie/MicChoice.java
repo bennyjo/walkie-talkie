@@ -18,8 +18,14 @@ package dev.walkietalkie;
  * Android offers a Bluetooth headset as a call's device, and PHONE always. A saved choice whose device isn't
  * connected is kept, and sends nothing until its device is back.
  *
+ * One setting widens where replies play: with "speak replies on the phone's speaker without headphones" on,
+ * the USB choice, and the headphones' mic choice with no headset to call through, also play on the phone's
+ * speaker when no headphones are connected. That's the phone's mic path's speaker output, with talk-over off.
+ * The setting changes no mic rule: what is sent is the same with it on or off.
+ *
  * Any other route sends nothing and plays no reply, as before: the phone's mic is never sent unless it's the
- * choice, and its speaker plays a reply only when the phone's mic is the choice and no headphones are there.
+ * choice, and its speaker plays a reply only when no headphones are there and either the phone's mic is the
+ * choice or that setting is on.
  */
 final class MicChoice {
     static final int USB = 0;
@@ -62,7 +68,7 @@ final class MicChoice {
             this.talkOver = talkOver;
         }
 
-        /** The phone's speaker plays replies: no headphones, and the phone's mic. */
+        /** The phone's speaker plays replies: no headphones, and the phone's mic or the speaker setting. */
         boolean onSpeaker() {
             return outputs == PHONE_SPEAKER;
         }
@@ -91,14 +97,19 @@ final class MicChoice {
 
     /**
      * The plan for a choice, given the types of the inputs and outputs connected now, and of the devices
-     * Android offers as a call's device.
+     * Android offers as a call's device. With speakerReplies, replies also play on the phone's speaker for any
+     * choice that isn't in a call, when no headphones are connected.
      */
-    static Plan plan(int choice, int[] inputs, int[] outputs, int[] callDevices) {
+    static Plan plan(int choice, int[] inputs, int[] outputs, int[] callDevices, boolean speakerReplies) {
+        boolean speaker = speakerReplies && first(EarbudRoutes.TYPES, outputs) < 0;
         switch (valid(choice)) {
             case HEADSET: {
                 int device = first(HEADSET_ROUTES, callDevices);
                 // No headset to call through: nothing may be sent, and replies still go to any headphones.
-                if (device < 0) return new Plan(HEADSET, false, -1, new int[0], EarbudRoutes.TYPES, true);
+                if (device < 0) {
+                    return speaker ? new Plan(HEADSET, false, -1, new int[0], PHONE_SPEAKER, false)
+                            : new Plan(HEADSET, false, -1, new int[0], EarbudRoutes.TYPES, true);
+                }
                 int[] only = {device};
                 return new Plan(HEADSET, true, device, only, only, true);
             }
@@ -108,7 +119,8 @@ final class MicChoice {
                 }
                 return new Plan(PHONE, false, -1, PHONE_MICS, PHONE_SPEAKER, false);
             default:
-                return new Plan(USB, false, -1, USB_MICS, EarbudRoutes.TYPES, true);
+                return speaker ? new Plan(USB, false, -1, USB_MICS, PHONE_SPEAKER, false)
+                        : new Plan(USB, false, -1, USB_MICS, EarbudRoutes.TYPES, true);
         }
     }
 

@@ -19,9 +19,17 @@ Every call takes a fingerprint, and the fingerprint lets the phone talk to that 
 
 | Mic | Use it with | Replies play | Keep in mind |
 | --- | --- | --- | --- |
-| **USB mic**, the default | A USB audio input, such as a wireless collar mic's USB receiver | In Bluetooth headphones | The clearest sound. A collar mic hears you far louder than anyone nearby |
+| **USB mic**, the default | A USB audio input, such as a wireless collar mic's USB receiver | In Bluetooth headphones, or on the phone's speaker if none are connected and **Speaker replies** is on | The clearest sound. A collar mic hears you far louder than anyone nearby |
 | **Headphones' mic** | Bluetooth headphones with a mic | In the same headphones | Android treats it as a phone call, so the headphones drop to call quality, for your voice and for replies |
 | **Phone's mic** | The phone in your hand or pocket, with or without Bluetooth headphones | In Bluetooth headphones, or on the phone's speaker if none are connected | The phone hears clothing, wind, and people nearby more than a collar mic does, so another voice is more likely to count as yours. The [speaker check](#listen-only-to-your-voice) helps |
+
+### Speaker replies
+
+**Speaker replies**, on the app's home screen and on the call screen, is off by default. Tap it to turn it on or off. The app keeps the setting for later calls, and a call on now follows it.
+
+Off, with no Bluetooth headphones connected, a call plays replies on the phone's speaker only when **Mic** is **Phone's mic**. With any other mic, replies are silent and the phone warns you, as described below. This is how the app behaves unless you change it, so a reply isn't spoken aloud by surprise.
+
+On, with no Bluetooth headphones connected, replies play on the phone's speaker whatever mic you chose, such as the USB mic. This lets you keep talking into a collar mic and hear replies when your headphones are dead or at home. The warning that replies are silent doesn't play for that case. Bluetooth headphones still take the replies whenever they're connected, and **Headphones' mic** with its headset connected still plays them in that call. The setting changes where replies play and nothing else: the mic you chose is still the only one the app sends, and the call ends when it did before.
 
 On the phone's speaker, talking over a reply is off, because the mic would hear the reply as a voice. Wait for the reply to end, or tap the red dot in the app to stop it, as an earbud tap would. Replies play aloud, so anyone nearby hears them.
 
@@ -187,7 +195,7 @@ A call also ends, and the next call takes a new fingerprint, when:
 | What happens | What you notice |
 | --- | --- |
 | You say only "hang up", "hangup", or "hang it up", paused or not | You hear "Hanging up.", then the warning tone. The words never reach the session. A sentence that merely contains them, such as "Please don't hang up yet", goes to the session as a prompt |
-| The Bluetooth headphones disconnect, including when their battery runs out | The call ends at once, with no tone, and the app says the earbuds disconnected. Losing the USB mic doesn't end the call. A call on the phone's speaker, with no headphones connected, doesn't end this way |
+| The Bluetooth headphones disconnect, including when their battery runs out | The call ends at once, with no tone, and the app says the earbuds disconnected. Losing the USB mic doesn't end the call. A call on the phone's speaker, with no headphones connected, doesn't end this way, and neither does a call that started with no headphones and replies on the speaker |
 | Nothing is said or heard for 30 minutes. A reply that's still coming counts as something | You hear "Nothing was said for 30 minutes, so I ended the call," then the warning tone |
 | The phone has been out of reach for 2 minutes | When the phone is back, you hear the warning tone, and the app says the call ended while the phone was away |
 | The session ends, or someone types `/clear` in it | You hear that the session has gone or ended the call |
@@ -279,7 +287,7 @@ You can also ask by voice. Say something like "talk slower from now on" or "keep
 | `A front desk is already running` | Another launcher holds this state folder. Stop that one first |
 | "Connect your USB mic, or choose another mic" | The input route isn't USB. Plug in the mic, or choose another under **Mic**. With Advanced Protection on, connect the mic before you lock the phone |
 | "Connect headphones with a mic, or choose another mic" | The headphones aren't connected, have no mic, or Android didn't take them for the call. Reconnect them, or choose another mic |
-| "Connect your headphones, or choose the phone's mic for its speaker" | Replies play on the phone's speaker only when **Mic** is **Phone's mic**. Connect Bluetooth headphones, or choose the phone's mic |
+| "Connect your headphones, choose the phone's mic, or turn on Speaker replies" | With no headphones, replies play on the phone's speaker only when **Mic** is **Phone's mic** or **Speaker replies** is on. Connect Bluetooth headphones, choose the phone's mic, or turn on **Speaker replies** |
 | Your words aren't picked up | Read **Mic level** in the app while you talk. Speech needs to reach about -45 dB, and 12 dB over the background. If it's lower, raise the mic's gain, or turn off its noise cancelling |
 | A reply doesn't stop when you talk over it | Keep talking for about a second, as loud as your last message. Your voice also has to beat **Reply leak**, under **Audio details** in the app, by about 8 dB. On the phone's speaker, talking over a reply is off: tap the red dot in the app instead. If you've just spoken much closer to the mic, say something first in your normal voice. Otherwise, lower the volume, or tap |
 | A reply keeps pausing for a moment or cuts off on its own, or a stray message reaches the session | Loud leak or a noisy place. The app learns the leak as replies play, but it can take a dozen pauses in the first reply after it starts. An echo that lasts past about half a second usually teaches it nothing, and neither does one about as loud as your last message. The exception is a talk-over of four words or fewer that cuts the reply and repeats what just played: it teaches the leak even at that level, and even if it was you. Until you've spoken once since the gateway started, any shorter speech counts as leak, even your own voice. If it goes on, lower the volume |

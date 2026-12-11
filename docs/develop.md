@@ -16,7 +16,7 @@ Earbuds <--A2DP-- AudioTrack (USAGE_MEDIA, preferred Bluetooth output)
                   mod/walk-voice/: runs inside each live Claude Code session
 ```
 
-That's the default, the USB mic. The mic chosen in the app changes the top two lines. The phone's mic is `VOICE_RECOGNITION` from the built-in mic, with replies in the earbuds, or on the phone's speaker with talk-over off. The headphones' mic is Android's call mode: `VOICE_COMMUNICATION` and `USAGE_VOICE_COMMUNICATION`, with the headset as the communication device. `MicChoice` holds these rules.
+That's the default, the USB mic. The mic chosen in the app changes the top two lines. The phone's mic is `VOICE_RECOGNITION` from the built-in mic, with replies in the earbuds, or on the phone's speaker with talk-over off. The **Speaker replies** setting, off by default, gives the other mics the same speaker output when no earbuds are connected; `MicChoice.plan` takes it as its last argument. The headphones' mic is Android's call mode: `VOICE_COMMUNICATION` and `USAGE_VOICE_COMMUNICATION`, with the headset as the communication device. `MicChoice` holds these rules.
 
 ## Build and test
 

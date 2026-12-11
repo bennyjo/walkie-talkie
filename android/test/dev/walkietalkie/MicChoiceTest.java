@@ -35,6 +35,9 @@ public final class MicChoiceTest {
         phoneMicWithHeadphonesKeepsMediaAndTalkOver();
         phoneMicWithoutHeadphonesPlaysOnTheSpeakerWithoutTalkOver();
         aRouteThatOutlivesItsDeviceDoesNotCount();
+        speakerRepliesOffChangesNothing();
+        speakerRepliesOnPlaysOnTheSpeakerWithoutHeadphones();
+        speakerRepliesOnKeepsHeadphonesAndCalls();
         wavIsReadResampledAndScaled();
         wavWithAnUnfinishedHeaderReadsToTheEnd();
         notWavIsRefused();
@@ -73,7 +76,7 @@ public final class MicChoiceTest {
                 int[] offered = MicChoice.offered(inputs, callDevices);
                 check(MicChoice.contains(offered, MicChoice.PHONE), "the phone's mic is always listed");
                 for (int choice : new int[] {MicChoice.USB, MicChoice.HEADSET}) {
-                    MicChoice.Plan plan = MicChoice.plan(choice, inputs, WITH_EARBUDS_OUT, callDevices);
+                    MicChoice.Plan plan = MicChoice.plan(choice, inputs, WITH_EARBUDS_OUT, callDevices, false);
                     boolean canSend = MicChoice.first(plan.mics, plan.call ? callDevices : inputs) >= 0;
                     check(plan.choice == choice, "a missing mic never moves to another");
                     check(MicChoice.contains(offered, choice) == canSend, "listed exactly when its plan can send");
@@ -91,27 +94,27 @@ public final class MicChoiceTest {
     }
 
     private static void usbMicSendsOnlyTheUsbRouteAndPlaysOnlyInHeadphones() {
-        MicChoice.Plan plan = MicChoice.plan(MicChoice.USB, WITH_USB_IN, WITH_EARBUDS_OUT, HEADSET_CALL);
+        MicChoice.Plan plan = MicChoice.plan(MicChoice.USB, WITH_USB_IN, WITH_EARBUDS_OUT, HEADSET_CALL, false);
         check(!plan.call && plan.talkOver && !plan.onSpeaker(), "USB is media, with talk-over");
         check(MicChoice.allowed(plan.mics, USB, WITH_USB_IN), "the USB route is sent");
         check(!MicChoice.allowed(plan.mics, PHONE_MIC, WITH_USB_IN), "the phone's mic isn't sent");
         check(MicChoice.allowed(plan.outputs, A2DP, WITH_EARBUDS_OUT), "replies play in the earbuds");
         check(!MicChoice.allowed(plan.outputs, SPEAKER, WITH_EARBUDS_OUT), "never on the speaker");
 
-        MicChoice.Plan bare = MicChoice.plan(MicChoice.USB, PHONE_ONLY_IN, PHONE_ONLY_OUT, NONE);
+        MicChoice.Plan bare = MicChoice.plan(MicChoice.USB, PHONE_ONLY_IN, PHONE_ONLY_OUT, NONE, false);
         check(!MicChoice.allowed(bare.mics, PHONE_MIC, PHONE_ONLY_IN), "no USB mic: nothing is sent");
         check(!MicChoice.allowed(bare.outputs, SPEAKER, PHONE_ONLY_OUT), "no earbuds: replies are silent");
     }
 
     private static void headsetMicTakesCallModeOnlyWithAHeadset() {
-        MicChoice.Plan plan = MicChoice.plan(MicChoice.HEADSET, WITH_HEADSET_IN, WITH_EARBUDS_OUT, HEADSET_CALL);
+        MicChoice.Plan plan = MicChoice.plan(MicChoice.HEADSET, WITH_HEADSET_IN, WITH_EARBUDS_OUT, HEADSET_CALL, false);
         check(plan.call && plan.callDevice == SCO && plan.talkOver, "a headset takes call mode");
         check(MicChoice.allowed(plan.mics, SCO, WITH_HEADSET_IN), "the headset's mic is sent");
         check(!MicChoice.allowed(plan.mics, PHONE_MIC, WITH_HEADSET_IN), "a call on the phone's mic isn't sent");
         check(MicChoice.allowed(plan.outputs, SCO, new int[] {SPEAKER, A2DP, SCO}), "replies play on the call");
         check(!MicChoice.allowed(plan.outputs, SPEAKER, new int[] {SPEAKER, SCO}), "a call on the speaker is silent");
 
-        MicChoice.Plan none = MicChoice.plan(MicChoice.HEADSET, PHONE_ONLY_IN, WITH_EARBUDS_OUT, new int[] {1, SPEAKER});
+        MicChoice.Plan none = MicChoice.plan(MicChoice.HEADSET, PHONE_ONLY_IN, WITH_EARBUDS_OUT, new int[] {1, SPEAKER}, false);
         check(!none.call, "no headset to call through: no call mode");
         check(!MicChoice.allowed(none.mics, PHONE_MIC, PHONE_ONLY_IN), "and nothing is sent");
         check(MicChoice.allowed(none.outputs, A2DP, WITH_EARBUDS_OUT), "replies still reach headphones with no mic");
@@ -119,13 +122,13 @@ public final class MicChoiceTest {
 
     private static void headsetMicPrefersLeAudio() {
         MicChoice.Plan plan = MicChoice.plan(MicChoice.HEADSET, new int[] {PHONE_MIC, BLE, SCO},
-                new int[] {SPEAKER, BLE}, new int[] {SPEAKER, SCO, BLE});
+                new int[] {SPEAKER, BLE}, new int[] {SPEAKER, SCO, BLE}, false);
         check(plan.call && plan.callDevice == BLE, "LE Audio is the call's device when there is one");
         check(!MicChoice.allowed(plan.mics, SCO, new int[] {BLE, SCO}), "only the chosen call route counts");
     }
 
     private static void phoneMicWithHeadphonesKeepsMediaAndTalkOver() {
-        MicChoice.Plan plan = MicChoice.plan(MicChoice.PHONE, WITH_HEADSET_IN, WITH_EARBUDS_OUT, HEADSET_CALL);
+        MicChoice.Plan plan = MicChoice.plan(MicChoice.PHONE, WITH_HEADSET_IN, WITH_EARBUDS_OUT, HEADSET_CALL, false);
         check(!plan.call && plan.talkOver && !plan.onSpeaker(), "the phone's mic with headphones is media, with talk-over");
         check(MicChoice.allowed(plan.mics, PHONE_MIC, WITH_HEADSET_IN), "the phone's mic is sent");
         check(!MicChoice.allowed(plan.mics, SCO, WITH_HEADSET_IN), "the headset's mic isn't");
@@ -134,7 +137,7 @@ public final class MicChoiceTest {
     }
 
     private static void phoneMicWithoutHeadphonesPlaysOnTheSpeakerWithoutTalkOver() {
-        MicChoice.Plan plan = MicChoice.plan(MicChoice.PHONE, PHONE_ONLY_IN, PHONE_ONLY_OUT, new int[] {1, SPEAKER});
+        MicChoice.Plan plan = MicChoice.plan(MicChoice.PHONE, PHONE_ONLY_IN, PHONE_ONLY_OUT, new int[] {1, SPEAKER}, false);
         check(!plan.call && plan.onSpeaker() && !plan.talkOver, "phone only: speaker, and no talk-over");
         check(MicChoice.allowed(plan.mics, PHONE_MIC, PHONE_ONLY_IN), "the phone's mic is sent");
         check(MicChoice.allowed(plan.outputs, SPEAKER, PHONE_ONLY_OUT), "replies play on the speaker");
@@ -142,9 +145,52 @@ public final class MicChoiceTest {
     }
 
     private static void aRouteThatOutlivesItsDeviceDoesNotCount() {
-        MicChoice.Plan plan = MicChoice.plan(MicChoice.USB, WITH_USB_IN, WITH_EARBUDS_OUT, NONE);
+        MicChoice.Plan plan = MicChoice.plan(MicChoice.USB, WITH_USB_IN, WITH_EARBUDS_OUT, NONE, false);
         check(!MicChoice.allowed(plan.mics, USB, PHONE_ONLY_IN), "a USB route with the USB mic gone isn't sent");
         check(!MicChoice.allowed(plan.outputs, A2DP, PHONE_ONLY_OUT), "an earbud route with the earbuds gone is silent");
+    }
+
+    /** Off, every choice plays as before: silent on the speaker unless it's the phone's mic. */
+    private static void speakerRepliesOffChangesNothing() {
+        for (int choice : new int[] {MicChoice.USB, MicChoice.HEADSET}) {
+            MicChoice.Plan plan = MicChoice.plan(choice, WITH_USB_IN, PHONE_ONLY_OUT, new int[] {1, SPEAKER}, false);
+            check(!plan.onSpeaker() && plan.talkOver, "off: no speaker plan for a mic that isn't the phone's");
+            check(!MicChoice.allowed(plan.outputs, SPEAKER, PHONE_ONLY_OUT), "off: replies are silent with no headphones");
+        }
+        MicChoice.Plan phone = MicChoice.plan(MicChoice.PHONE, PHONE_ONLY_IN, PHONE_ONLY_OUT, NONE, false);
+        check(phone.onSpeaker() && !phone.talkOver, "off: the phone's mic still plays on the speaker");
+    }
+
+    /** On, with no headphones, any mic's replies play on the speaker with talk-over off, and the mic rules hold. */
+    private static void speakerRepliesOnPlaysOnTheSpeakerWithoutHeadphones() {
+        MicChoice.Plan usb = MicChoice.plan(MicChoice.USB, WITH_USB_IN, PHONE_ONLY_OUT, new int[] {1, SPEAKER}, true);
+        check(!usb.call && usb.onSpeaker() && !usb.talkOver, "on: USB mic replies play on the speaker, talk-over off");
+        check(MicChoice.allowed(usb.outputs, SPEAKER, PHONE_ONLY_OUT), "on: the speaker route is allowed");
+        check(!MicChoice.allowed(usb.outputs, 1, new int[] {1, SPEAKER}), "on: not the earpiece");
+        check(MicChoice.allowed(usb.mics, USB, WITH_USB_IN), "on: the USB mic is still what is sent");
+        check(!MicChoice.allowed(usb.mics, PHONE_MIC, WITH_USB_IN), "on: the phone's mic is still not sent");
+
+        MicChoice.Plan noMic = MicChoice.plan(MicChoice.USB, PHONE_ONLY_IN, PHONE_ONLY_OUT, NONE, true);
+        check(!MicChoice.allowed(noMic.mics, PHONE_MIC, PHONE_ONLY_IN), "on: no USB mic still sends nothing");
+
+        MicChoice.Plan headset = MicChoice.plan(MicChoice.HEADSET, PHONE_ONLY_IN, PHONE_ONLY_OUT, new int[] {1, SPEAKER}, true);
+        check(!headset.call && headset.onSpeaker() && !headset.talkOver, "on: no headset to call through plays on the speaker");
+        check(!MicChoice.allowed(headset.mics, PHONE_MIC, PHONE_ONLY_IN), "on: and still sends nothing");
+
+        MicChoice.Plan phone = MicChoice.plan(MicChoice.PHONE, PHONE_ONLY_IN, PHONE_ONLY_OUT, NONE, true);
+        check(phone.onSpeaker() && !phone.talkOver, "on: the phone's mic is as before");
+    }
+
+    /** On, headphones still win, and a headset's call still plays in the call, never on the speaker. */
+    private static void speakerRepliesOnKeepsHeadphonesAndCalls() {
+        for (int choice : new int[] {MicChoice.USB, MicChoice.HEADSET, MicChoice.PHONE}) {
+            MicChoice.Plan plan = MicChoice.plan(choice, WITH_HEADSET_IN, WITH_EARBUDS_OUT, HEADSET_CALL, true);
+            boolean call = choice == MicChoice.HEADSET;
+            check(plan.call == call && !plan.onSpeaker() && plan.talkOver, "on: headphones keep media or the call, with talk-over");
+            check(!MicChoice.allowed(plan.outputs, SPEAKER, WITH_EARBUDS_OUT), "on: not the speaker while they're there");
+        }
+        MicChoice.Plan usb = MicChoice.plan(MicChoice.USB, WITH_USB_IN, WITH_EARBUDS_OUT, NONE, true);
+        check(MicChoice.allowed(usb.outputs, A2DP, WITH_EARBUDS_OUT), "on: earbuds still play replies");
     }
 
     private static void wavIsReadResampledAndScaled() {
