@@ -39,6 +39,7 @@ public final class MicChoiceTest {
         speakerRepliesOnPlaysOnTheSpeakerWithoutHeadphones();
         speakerRepliesOnKeepsHeadphonesAndCalls();
         speakerRepliesOnStaysSilentWithWiredHeadphones();
+        speakerRepliesOnUsbHeadsetMicPlaysOnTheSpeaker();
         wavIsReadResampledAndScaled();
         wavWithAnUnfinishedHeaderReadsToTheEnd();
         notWavIsRefused();
@@ -194,19 +195,33 @@ public final class MicChoiceTest {
         check(MicChoice.allowed(usb.outputs, A2DP, WITH_EARBUDS_OUT), "on: earbuds still play replies");
     }
 
-    /** On, wired headphones count as headphones: no speaker, and replies stay silent as with the setting off. */
+    /** On, wired headphones count as headphones: plans are as with the setting off, and nothing plays in them. */
     private static void speakerRepliesOnStaysSilentWithWiredHeadphones() {
         for (int wired : new int[] {3, 4, 22}) {
             int[] out = {SPEAKER, wired};
-            for (int choice : new int[] {MicChoice.USB, MicChoice.HEADSET}) {
+            for (int choice : new int[] {MicChoice.USB, MicChoice.HEADSET, MicChoice.PHONE}) {
+                if (wired == 22 && choice == MicChoice.USB) continue;
                 MicChoice.Plan on = MicChoice.plan(choice, new int[] {PHONE_MIC, wired}, out, new int[] {1, SPEAKER}, true);
                 MicChoice.Plan off = MicChoice.plan(choice, new int[] {PHONE_MIC, wired}, out, new int[] {1, SPEAKER}, false);
-                check(!on.onSpeaker() && on.talkOver, "on: wired headphones keep the speaker off");
-                check(Arrays.equals(on.outputs, off.outputs), "on: wired headphones plan as with the setting off");
-                check(!MicChoice.allowed(on.outputs, SPEAKER, out), "on: no reply on the speaker");
+                check(on.onSpeaker() == off.onSpeaker() && on.talkOver == off.talkOver
+                        && Arrays.equals(on.outputs, off.outputs), "on: wired headphones plan as with the setting off");
                 check(!MicChoice.allowed(on.outputs, wired, out), "on: no reply in the wired headphones");
+                if (choice != MicChoice.PHONE) {
+                    check(!MicChoice.allowed(on.outputs, SPEAKER, out), "on: no reply on the speaker");
+                }
             }
         }
+    }
+
+    /** On, with the USB mic chosen, a USB headset is that mic's own device, so replies play on the speaker. */
+    private static void speakerRepliesOnUsbHeadsetMicPlaysOnTheSpeaker() {
+        int[] in = {PHONE_MIC, 22};
+        int[] out = {SPEAKER, 22};
+        MicChoice.Plan plan = MicChoice.plan(MicChoice.USB, in, out, new int[] {1, SPEAKER}, true);
+        check(plan.onSpeaker() && !plan.talkOver, "on: a USB headset mic's replies play on the speaker");
+        check(MicChoice.allowed(plan.outputs, SPEAKER, out), "on: the speaker route is allowed");
+        check(!MicChoice.allowed(plan.outputs, 22, out), "on: not in the USB headset");
+        check(MicChoice.allowed(plan.mics, 22, in), "on: the USB headset is the mic sent");
     }
 
     private static void wavIsReadResampledAndScaled() {

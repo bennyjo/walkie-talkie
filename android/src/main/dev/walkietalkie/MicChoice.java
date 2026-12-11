@@ -21,7 +21,8 @@ package dev.walkietalkie;
  * One setting widens where replies play: with "speak replies on the phone's speaker without headphones" on,
  * the USB choice, and the headphones' mic choice with no headset to call through, also play on the phone's
  * speaker when no headphones are connected, Bluetooth or wired. Wired headphones only stop the setting: replies
- * never play in them. That's the phone's mic path's speaker output, with talk-over off.
+ * never play in them. A USB headset counts as headphones only when the USB mic isn't the choice, since with it
+ * chosen that output is the mic's own device. That's the phone's mic path's speaker output, with talk-over off.
  * The setting changes no mic rule: what is sent is the same with it on or off.
  *
  * Any other route sends nothing and plays no reply, as before: the phone's mic is never sent unless it's the
@@ -50,7 +51,7 @@ final class MicChoice {
     static final int[] PHONE_MICS = {BUILTIN_MIC};
     static final int[] PHONE_SPEAKER = {BUILTIN_SPEAKER};
     /** Wired outputs that count as headphones, so Speaker replies stays off while one is connected. */
-    static final int[] WIRED = {WIRED_HEADSET, WIRED_HEADPHONES, USB_HEADSET};
+    static final int[] WIRED = {WIRED_HEADSET, WIRED_HEADPHONES};
 
     /** What a call does with one choice and the devices connected now. */
     static final class Plan {
@@ -106,7 +107,8 @@ final class MicChoice {
      * choice that isn't in a call, when no headphones, Bluetooth or wired, are connected.
      */
     static Plan plan(int choice, int[] inputs, int[] outputs, int[] callDevices, boolean speakerReplies) {
-        boolean speaker = speakerReplies && first(EarbudRoutes.TYPES, outputs) < 0 && first(WIRED, outputs) < 0;
+        boolean wired = first(WIRED, outputs) >= 0 || (valid(choice) != USB && contains(outputs, USB_HEADSET));
+        boolean speaker = speakerReplies && first(EarbudRoutes.TYPES, outputs) < 0 && !wired;
         switch (valid(choice)) {
             case HEADSET: {
                 int device = first(HEADSET_ROUTES, callDevices);
