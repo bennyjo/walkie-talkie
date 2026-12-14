@@ -41,10 +41,11 @@ final class MicPipe implements Runnable {
     private final GatewayLink link;
     private final SpeakerPipe speaker;
     private final Listener listener;
-    private final TalkGate gate = new TalkGate();
+    private final TalkGate gate;
     private volatile double level = -120;
     private volatile double floor;
-    private volatile double leak;
+    private volatile double leak = -120;
+    private volatile double learnedLeak = -120;
     private volatile int channels;
     private volatile boolean running;
     private volatile boolean open;
@@ -53,7 +54,9 @@ final class MicPipe implements Runnable {
     private volatile AudioRecord record;
     private Thread thread;
 
-    MicPipe(Context context, GatewayLink link, SpeakerPipe speaker, Listener listener) {
+    /** The gate starts from startLeak, the leak the last call on this mic ended with, or less than -100 for none. */
+    MicPipe(Context context, GatewayLink link, SpeakerPipe speaker, Listener listener, double startLeak) {
+        this.gate = new TalkGate(TalkGate.startingLeak(startLeak));
         this.context = context;
         this.link = link;
         this.speaker = speaker;
@@ -164,6 +167,10 @@ final class MicPipe implements Runnable {
         return leak;
     }
 
+    double learnedLeak() {
+        return learnedLeak;
+    }
+
     /** Which channels carry sound: 1 left, 2 right, 3 both. */
     int channels() {
         return channels;
@@ -235,6 +242,7 @@ final class MicPipe implements Runnable {
             level = Math.max(level, gate.level());
             floor = gate.floor();
             leak = gate.leak();
+            learnedLeak = gate.learnedLeak();
 
             int input = encoder.dequeueInputBuffer(CODEC_WAIT_US);
             if (input >= 0) {

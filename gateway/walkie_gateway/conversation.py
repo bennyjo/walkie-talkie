@@ -13,10 +13,11 @@ reply is cut, its turn stops, and the words are the next message. Anything else,
 as a cough, an echo, a short word, or a quieter voice nearby, and the reply resumes.
 Each of these fails toward not stopping a turn. Speech over a reply is also dropped
 as echo if it's five or more words that repeat, in order, what had just played. The
-phone learns to expect that leak from speech that ended inside the output delay, unless
-it was about as loud as the owner, and from words that cut the reply but repeat it.
-Until the owner has spoken, all speech that ended inside the delay teaches it. Other
-speech teaches it nothing, because it may be the owner. A voice too soft for the phone
+phone learns to expect that leak from each hold whose sound ended inside the output
+delay, voiced or not, unless it was about as loud as the owner, and from words that cut
+the reply but repeat it. Until the owner has spoken, all of those teach it. Speech that
+carried on past the delay teaches it nothing, because it may be the owner, and neither
+does a hold that ended because the mic's audio stopped arriving. A voice too soft for the phone
 to hear over the reply stays ignored: anyone still talking as it ends hears the warn
 tone, and those words don't count, because their start is gone. Once a reply has
 played out, with nothing more on its way, speech in its output delay is an ordinary
@@ -640,12 +641,13 @@ class Conversation:
                 metrics.times["dropped"] = 1
             self._report_waiting_prompts()
 
-    def _release_hold(self):
+    def _release_hold(self, heard=True):
         hold, self.hold = self.hold, None
-        # Speech that ended inside the output delay may be the earbuds, so the phone should expect it that
-        # loud. Speech that carried on past it, or was as loud as the owner, may be the owner, whose voice
-        # mustn't deafen the phone's gate.
-        leak = hold.mark is None and hold.voiced_in_delay > 0 and not self._as_loud_as_owner(hold.levels) \
+        # A hold that ended with no speech it could use may be the earbuds, so the phone should expect that
+        # much leak, voiced or not: the phone's gate has to learn it before the reply can play smoothly.
+        # Speech that carried on past the output delay, or was as loud as the owner, may be the owner, whose
+        # voice mustn't deafen the phone's gate.
+        leak = heard and hold.mark is None and not self._as_loud_as_owner(hold.levels) \
             and not self.paused  # that may be whoever the owner is talking to
         self.phone.send_control({"t": "resume", "id": hold.id, "leak": leak})
         if self.played_until > hold.at:  # what the phone kept back still has to play
@@ -1282,7 +1284,7 @@ class Conversation:
             mid_message = self.detector.talking and now - self.last_mic <= MIC_STALE_SECONDS
             if self.hold and now - self.last_mic > MIC_STALE_SECONDS:
                 self.detector.reset()  # unconfirmed, so there's no message to keep
-                self._release_hold()
+                self._release_hold(heard=False)
             if not mid_message and not self.hold and self.phone and self.phone.connected:
                 while self.frames and self.played_until - now < LEAD_SECONDS:
                     if isinstance(self.frames[0][0], Relayed):  # no sound: it marks where a relayed reply ends
