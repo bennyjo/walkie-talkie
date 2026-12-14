@@ -21,6 +21,8 @@ final class TalkGate {
     private static final double LEAK_FALL_DB = 0.01;    // per frame, while a reply sounds
     private static final double LEAK_LESSON_DB = 6;     // the most one false alarm can teach
     private static final double SILENT_DB = -120;
+    private static final double LEARNED_DB = -100;      // a leak estimate above this was heard, not assumed
+    private static final double START_MARGIN_DB = 3;    // the next call starts this far under the last one's leak
     private static final int SPEECH_HANG_FRAMES = 35;   // 700 ms: a pause between words is still speaking
 
     private final Biquad high = Biquad.highPass(LOW_HERTZ);
@@ -29,12 +31,32 @@ final class TalkGate {
     private final double[] background = new double[BACKGROUND_FRAMES];
     private int backgroundAt;
     private int backgroundFilled;
-    private double leak = SILENT_DB;
+    private double leak;
+    private boolean taught;
     private double level = SILENT_DB;
     private double tripLevel = SILENT_DB;
     private int run;
     private int voiceRun;
     private int hang;
+
+    TalkGate() {
+        this(SILENT_DB);
+    }
+
+    /** Starts from a leak estimate, such as {@link #startingLeak} gives, instead of assuming no leak. */
+    TalkGate(double startLeak) {
+        leak = startLeak;
+    }
+
+    /** Whether a leak estimate was learned from the earbuds, which is worth keeping for the next call. */
+    static boolean learned(double leak) {
+        return leak > LEARNED_DB;
+    }
+
+    /** Where a call starts, given the leak the last call on this mic ended with: a little under it. */
+    static double startingLeak(double saved) {
+        return learned(saved) ? saved - START_MARGIN_DB : SILENT_DB;
+    }
 
     /** One frame of the mic. True when this frame makes someone's voice certain enough to act on. */
     boolean feed(short[] samples, int count, boolean replySounding) {
@@ -61,6 +83,7 @@ final class TalkGate {
         }
         run = 0;
         leak = Math.max(leak - LEAK_FALL_DB, Math.min(level, leak + LEAK_RISE_DB));
+        taught = true;
         return false;
     }
 
@@ -68,6 +91,7 @@ final class TalkGate {
     void wasLeak() {
         double assumed = threshold() - LEAK_MARGIN_DB;
         leak = Math.max(leak, Math.min(tripLevel, assumed + LEAK_LESSON_DB));
+        taught = true;
     }
 
     /** A voice has been heard within the last 700 ms, whether or not a reply is sounding. */
@@ -88,6 +112,11 @@ final class TalkGate {
 
     double leak() {
         return leak;
+    }
+
+    /** The leak this gate learned from what it heard, or none if it only has the one it started from. */
+    double learnedLeak() {
+        return taught ? leak : SILENT_DB;
     }
 
     private double threshold() {

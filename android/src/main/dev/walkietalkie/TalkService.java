@@ -70,6 +70,7 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
     private static final long ROUTE_SETTLE_MS = 2500; // a headset's call link takes a moment to come up
     private static final String SETTINGS = "settings";
     private static final String MIC = "mic";
+    private static final String LEAK = "leak";  // with the mic choice: how loud the earbuds were heard in that mic
     private static final String SPEAKER_REPLIES = "speakerReplies";
 
     /** What the screen shows. Written here, read by MainActivity. */
@@ -228,8 +229,8 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
             }
         }, SystemClock::elapsedRealtime);
         speaker = new SpeakerPipe(this);
-        mic = new MicPipe(this, link, speaker, this);
         plan = newPlan();
+        mic = new MicPipe(this, link, speaker, this, savedLeak());
         settleUntil = SystemClock.elapsedRealtime() + ROUTE_SETTLE_MS;
         try {
             callMode();
@@ -274,6 +275,7 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
         getSystemService(NotificationManager.class).cancel(CONFIRM_NOTIFICATION);
         if (voice != null) voice.close();
         if (mic != null) mic.stop();
+        if (plan != null) saveLeak(plan.choice);
         if (speaker != null) speaker.stop();
         leaveCallMode();
         if (ducker != null) ducker.close();
@@ -352,6 +354,17 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
         return context.getSharedPreferences(SETTINGS, MODE_PRIVATE);
     }
 
+    private double savedLeak() {
+        return settings(this).getFloat(LEAK + plan.choice, (float) -120);
+    }
+
+    /** Keeps what the gate learned about the earbuds for the next call, only if it learned something. */
+    private void saveLeak(int choice) {
+        if (mic == null) return;
+        double leak = mic.learnedLeak();
+        if (TalkGate.learned(leak)) settings(this).edit().putFloat(LEAK + choice, (float) leak).apply();
+    }
+
     private AudioDeviceInfo[] inputs() {
         return audio.getDevices(AudioManager.GET_DEVICES_INPUTS);
     }
@@ -426,6 +439,7 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
         if (!started) return;
         MicChoice.Plan next = newPlan();
         boolean rebuild = next.call != plan.call;
+        int lastChoice = plan.choice;
         if (next.choice != plan.choice || next.call != plan.call || next.onSpeaker() != plan.onSpeaker()) {
             settleUntil = SystemClock.elapsedRealtime() + ROUTE_SETTLE_MS;
         }
@@ -434,9 +448,10 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
         if (rebuild) {
             try {
                 mic.stop();
+                saveLeak(lastChoice);
                 callMode();
                 speaker.reopen(plan.call, output());
-                mic = new MicPipe(this, link, speaker, this);
+                mic = new MicPipe(this, link, speaker, this, savedLeak());
                 mic.start(plan.call, input());
             } catch (RuntimeException e) {
                 Log.e(TAG, "couldn't move the audio: " + e.getClass().getSimpleName());
