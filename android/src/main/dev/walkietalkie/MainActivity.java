@@ -735,10 +735,20 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    /** Turning it on gives up the fingerprint at each update, so that takes one. Turning it off takes none. */
     private void toggleAutomaticUpdates() {
-        boolean on = !TalkService.automaticUpdates(this);
-        TalkService.setAutomaticUpdates(this, on);
-        if (on && !updater.mayInstall()) askToInstall();
+        if (asking || startWanted) return;
+        message = null;
+        picked = null;
+        if (TalkService.automaticUpdates(this)) {
+            TalkService.setAutomaticUpdates(this, false);
+        } else {
+            fingerprint("Turn on automatic updates?", "Updates from your Mac then install without your fingerprint.",
+                    "walkie-automatic-updates", signature -> {
+                        TalkService.setAutomaticUpdates(this, true);
+                        if (!updater.mayInstall()) askToInstall();
+                    });
+        }
         render();
     }
 

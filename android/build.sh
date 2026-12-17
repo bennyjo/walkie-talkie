@@ -10,7 +10,7 @@
 #   ./build.sh --version       prints the version number and name a build made now would get
 #
 # The version number is the seconds since the start of 2025, so each build's is higher than the last,
-# whatever branch or commit it's from. The version name says which commit it is: 0.1, the number of
+# whatever branch or commit it's from, unless the Mac's clock was set back. The version name says which commit it is: 0.1, the number of
 # commits, and the commit, with "-changed" when the checkout has changes that aren't committed.
 #
 # Set WALKIE_KEYSTORE to keep one signing key across builds, so an update installs over the last

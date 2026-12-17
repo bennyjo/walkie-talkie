@@ -89,6 +89,7 @@ final class UpdateFlow {
 
     /** The Mac's offer. Null, or a version no higher than this one, is no offer. */
     void offered(Offer offer) {
+        if (step == Step.DOWNLOADING) return; // the fingerprint was for the offer being fetched
         this.offer = offer != null && offer.code > installed ? offer : null;
     }
 

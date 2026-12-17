@@ -23,6 +23,7 @@ from .speech import OpusDecoder, OpusEncoder, SpeakerCheck, Speech, VoiceDetecto
 log = logging.getLogger("walkie.gateway")
 
 DEFAULT_PORT = 8791
+CODE_DIR = os.path.dirname(os.path.realpath(__file__))     # which checkout this process runs from
 MOD_NAME = "walk-voice"
 MOD_FILES = (".claude-plugin/plugin.json", "hooks/hooks.json")  # and every hooks/*.js
 LOGIN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}")
@@ -37,6 +38,11 @@ def keep_mac_awake():
     return None
 
 
+def _address(args):
+    """Where to listen: the address given, or this Mac's Tailscale address."""
+    return security.check_bind(args.bind) if args.bind else security.tailscale_address()
+
+
 def _owner(args, state_dir):
     """The enrolled voice, or None."""
     owner = voiceprint.load(state_dir, args.models)
@@ -46,32 +52,32 @@ def _owner(args, state_dir):
 
 
 class Restart:
-    """Starts the gateway again on new code, in this same process, once nothing would be cut off."""
+    """Starts the gateway again on its own checkout's code, in this same process, once nothing would be cut off.
 
-    def __init__(self, options, phone, stop):
+    It never takes a program from the request, so whoever reaches the socket can't have it run another one.
+    """
+
+    def __init__(self, options, phone, stop, program=None):
         self.options = restart_options(options)
         self.phone, self.stop = phone, stop
-        self.wanted = None      # the program asked for, while something is still on
-        self.program = None     # the program to start now. Ctrl+C before then only stops the gateway
+        self.program = program or os.path.join(os.path.dirname(os.path.abspath(sys.executable)), "walkie-gateway")
+        self.due = False        # start again now. Ctrl+C before then only stops the gateway
         self.waiting = None
 
     async def asked(self, body):
-        """The answer to POST /restart. With "check", it only says whether the new code takes this gateway's options."""
-        program = body.get("program")
-        if not isinstance(program, str) or not os.path.isabs(program):
-            return {"problem": "no program was named"}
+        """The answer to POST /restart. With "check", it only says which code it runs, and whether that code,
+        as it is on disk now, could start with this gateway's options."""
         if body.get("check"):
-            return {"problem": await self._problem(program)}
-        self.wanted = program
+            return {"code": CODE_DIR, "problem": await self._problem()}
         if not self.waiting:
             self.waiting = asyncio.ensure_future(self._when_idle())
         return {"busy": self.phone.busy()}
 
-    async def _problem(self, program):
-        """What the new code says is wrong, or None. It runs with this gateway's own folder and settings."""
+    async def _problem(self):
+        """What the code on disk says is wrong, or None. It runs with this gateway's own folder and settings."""
         try:
             check = await asyncio.create_subprocess_exec(
-                program, *self.options, "--check", stdin=subprocess.DEVNULL,
+                self.program, *self.options, "--check", stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         except OSError as e:
             return str(e)
@@ -84,9 +90,17 @@ class Restart:
         return (err.decode(errors="replace").strip()[-2000:] or "its check failed") if check.returncode else None
 
     async def _when_idle(self):
-        while self.phone.busy():
-            await asyncio.sleep(0.5)
-        self.program = self.wanted
+        while True:
+            while self.phone.busy():
+                await asyncio.sleep(0.5)
+            problem = await self._problem()  # the checkout may have changed since the command ran
+            if problem:
+                log.warning("not restarting, because the new version can't start: %s", problem)
+                self.waiting = None
+                return
+            if not self.phone.busy():
+                break
+        self.due = True
         self.stop.set()
 
 
@@ -99,7 +113,7 @@ def restart_options(options):
 async def serve(args, options):
     """Runs until it's told to stop. Returns the program to start in its place, or None."""
     state_dir = security.private_dir(args.state)
-    host = security.check_bind(args.bind) if args.bind else security.tailscale_address()
+    host = _address(args)
     owner = _owner(args, state_dir)
 
     print("Loading the speech models. This takes a few seconds.", flush=True)
@@ -146,47 +160,53 @@ async def serve(args, options):
         loop.add_signal_handler(name, stop.set)
     await stop.wait()
 
-    print("Restarting on the new version." if restart.program else "Stopping.", flush=True)
+    print("Restarting on the new version." if restart.due else "Stopping.", flush=True)
     conversation.stop()
     await phone.stop()
     await modlink.stop()
     if awake:
         awake.terminate()
-    return restart.program
+    return restart.program if restart.due else None
 
 
 def update_app(args):
-    """Builds the app, stages it for the phone, refreshes the mod, and restarts the gateway on this checkout's code.
+    """Builds the app, refreshes the mod, stages the app for the phone, and restarts the gateway on the new code.
 
     Everything that can fail runs before anything changes, as far as it can: the build, its checks, and
-    whether the new code takes the running gateway's options.
+    whether the new code could start in the running gateway's place.
     """
     keystore = update.signing_key()
-    program = os.path.join(os.path.dirname(os.path.abspath(sys.executable)), "walkie-gateway")
     data, package, code, name = update.build(keystore, args.test_app)
     update.check_newer(args.state, code)
     sock = os.path.join(args.state, "mod.sock")
-    status, pid, answer = _post(sock, "/restart", {"program": program, "check": True}, CHECK_SECONDS + ANSWER_SECONDS)
-    if status == 200 and answer.get("problem"):
-        raise update.UpdateError("The new version can't start with the running gateway's options: %s" % answer["problem"])
+    status, pid, answer = _post(sock, "/restart", {"check": True}, CHECK_SECONDS + ANSWER_SECONDS)
     if status not in (None, 200, 404):
         raise update.UpdateError("The gateway%s didn't answer." % (" running as process %d" % pid if pid else ""))
+    ours = status == 200 and answer.get("code") == CODE_DIR
+    if ours and answer.get("problem"):
+        raise update.UpdateError("The new version can't start with the running gateway's options: %s" % answer["problem"])
     install([], [], [])
-    update.stage(args.state, data, package, code, name)
-    print("Version %s of the app is ready for the phone." % name, flush=True)
-    if status == 200:
-        status, _, answer = _post(sock, "/restart", {"program": program})
-        if status != 200:
-            raise update.UpdateError("The gateway didn't take the restart. Stop it with Ctrl+C when no call is on, "
-                                     "and start it again.")
+    try:
+        update.stage(args.state, data, package, code, name)
+        print("Version %s of the app is ready for the phone." % name, flush=True)
+        if ours:
+            status, _, answer = _post(sock, "/restart")
+            if status != 200:
+                raise update.UpdateError("The gateway didn't take the restart. Stop it with Ctrl+C when no call is on, "
+                                         "and start it again.")
+    except (update.UpdateError, security.SecurityError, OSError) as e:
+        raise update.UpdateError("%s\nThe mod was already refreshed, so new sessions use the new one." % e) from e
+    if ours:
         print("A call or a pairing is on, or just ended. The gateway restarts by itself when that's over."
               if answer.get("busy") else "The gateway is restarting.", flush=True)
         print("After that, open the app on the phone and tap Update ready.", flush=True)
-    elif status == 404:
-        print("The gateway running now%s is from before this command, so it can't restart itself. When no call is on, "
-              "stop it with Ctrl+C and start it again with the same options." % (", process %d," % pid if pid else ""), flush=True)
-    else:
+    elif status is None:
         print("No gateway is running with the state folder %s. The app is offered when you start one." % args.state, flush=True)
+    else:
+        why = "runs from another checkout" if status == 200 else "is from before this command"
+        print("The gateway running now%s %s, so it can't restart on this code. When no call is on, stop it with Ctrl+C "
+              "and start it from this checkout with the same options."
+              % (", process %d," % pid if pid else "", why), flush=True)
 
 
 def install(logins, deny, deny_on, remove_logins=(), allow=(), allow_on=(), name_login=()):
@@ -570,6 +590,7 @@ def main(argv=None):
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s", stream=sys.stderr)
     try:
         if args.check:
+            _address(args)
             owner = _owner(args, args.state)
             check_models(args.models, speaker=owner is not None)
             return 0

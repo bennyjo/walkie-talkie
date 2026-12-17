@@ -18,7 +18,7 @@ So something that answers on the socket without having asked this gateway can't 
 Any poll in the chosen session's name hears the run, so a process running as this user can.
 
 Any process running as this user can reach this socket. POST /revoke drops the phone's pairing:
-see `walkie-gateway revoke`. POST /restart starts the gateway again on new code: see `walkie-gateway update`.
+see `walkie-gateway revoke`. POST /restart starts the gateway again from its own checkout: see `walkie-gateway update`.
 """
 import asyncio
 import collections

@@ -72,7 +72,7 @@ Android's Advanced Protection can turn off **Allow from this source**. The app c
 
 ### Automatic updates
 
-**Automatic updates**, on the app's home screen, is off by default. On, the app installs an update by itself when you open it and no call is on, with no tap and no fingerprint. The app closes when it's done, so open it again. Android may still ask you to confirm. The checks are the same, but nobody approves each update: see [Security](security.md#updates).
+**Automatic updates**, on the app's home screen, is off by default. On, the app installs an update by itself when you open it and no call is on, with no tap and no fingerprint. Turning it on takes your fingerprint, and turning it off doesn't. The app closes when it's done, so open it again. Android may still ask you to confirm. The checks are the same, but nobody approves each update: see [Security](security.md#updates).
 
 ## Switch sessions
 

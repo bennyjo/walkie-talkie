@@ -46,11 +46,11 @@ WALKIE_KEYSTORE=/path/to/your/key.jks uv run --project gateway walkie-gateway up
 
 The command:
 
-1. Builds and signs the app, with a higher version number than any build before it.
-1. Checks that the new version can start with the running gateway's options. If the build or a check fails, it says why, and the running gateway stays as it was.
+1. Builds and signs the app, with a version number that has to be higher than the last one you staged. The number comes from the Mac's clock.
+1. Checks that the new version runs, takes the running gateway's options, has an address to listen on, and finds its voiceprint and models. It doesn't load the models. If the build or a check fails, it says why, and the running gateway stays as it was.
 1. Refreshes the mod in each login that may connect, as `install` with no `--login` does. Running sessions need `/reload-plugins` once.
 1. Puts the app in the gateway's private folder.
-1. Restarts the gateway in its own terminal, on this checkout's code, with the same options. If a call or a pairing is on, the restart waits until it's over. A gateway started with `--pair` restarts without it.
+1. Restarts the gateway in its own terminal, on the new code, with the same options. This works only if the gateway runs from this same checkout. If it runs from another one, the command says so, and you restart it by hand. If a call or a pairing is on, the restart waits until it's over. The checks run again just before the restart. If one fails then, such as because the checkout changed during the call or Tailscale stopped, the gateway keeps running on the old version and logs why. Fix the cause, and run the command again. A gateway started with `--pair` restarts without it.
 
 It doesn't change git. If you started the gateway with `--state` or `WALKIE_TALKIE_STATE`, give `update` the same folder. If no gateway is running, the app is offered when you start one.
 

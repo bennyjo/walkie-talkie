@@ -90,7 +90,7 @@ cd walkie-talkie
 
 1. Plug the mic's receiver into the phone, connect the earbuds, and open the app. To use another mic, choose it under **Mic**. Tap a session, and touch the fingerprint sensor. Then lock the phone and talk.
 
-To update later, run `walkie-gateway update` on the Mac, then tap **Update ready** in the app: see [Update to a new version](docs/setup.md#update-to-a-new-version).
+To update later, run `WALKIE_KEYSTORE=/path/to/your/key.jks uv run --project gateway walkie-gateway update` on the Mac, with the key that signed the app on your phone. Then tap **Update ready** in the app: see [Update to a new version](docs/setup.md#update-to-a-new-version).
 
 To keep some folders off the phone, to set up a front desk, or for everything else, see [Documentation](#documentation).
 
@@ -109,7 +109,7 @@ A live session can do anything you can do at its keyboard, so getting into one s
 - **The call is encrypted by the app and the gateway themselves.** Every frame after the login is encrypted and authenticated with a key made for that one connection from the pairing token and both sides' login nonces. Tailscale is a second layer around it, not the only one.
 - **Only the sessions you allow.** The mod connects only on the logins you name, and you can keep folders and repositories off the phone.
 - **Speech stays on your devices.** It's recognized and spoken on your Mac. The phone speaks only a few fixed warnings of its own, in Android's offline voice. There's no cloud speech service, crash reporter, or analytics, and nothing you say is logged. Claude Code sends your prompts and replies to Anthropic, as it does when you type.
-- **Updates come from your Mac, and each takes your fingerprint.** The app installs only a newer version signed with the same key. An automatic setting, off by default, skips the fingerprint. See [Updates](docs/security.md#updates).
+- **Updates come from your Mac, and each takes your fingerprint.** The app installs only a newer build signed with the same key. An automatic setting, off by default, skips the fingerprint. See [Updates](docs/security.md#updates).
 - **Calls end.** At Stop, when you say "hang up", the moment the Bluetooth headphones disconnect, after 30 minutes with nothing said, after 2 minutes without the phone, and after four hours at most. The next call takes a new fingerprint.
 - **The gateway's own words start with a tone.** Notices such as "Paused." play after a short tone that only the phone makes, in the voice you chose for that session. A reply never gets that tone. The tone marks where a notice starts, not where it ends: a notice is a sentence or two, and anything after it may be a reply.
 

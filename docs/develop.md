@@ -34,11 +34,11 @@ Run these from the repository root.
 
 The build needs no Gradle. It downloads a JDK and Android's build tools into `android/.toolchain/`, about 570 MB, and checks their checksums. Nothing is installed system-wide. To keep one signing key across builds, so an update installs over the last version, set `WALKIE_KEYSTORE` to a path outside the repository. `build.sh` makes a key there if there's none. `walkie-gateway update` never does.
 
-Each build's `versionCode` is the number of seconds since the start of 2025, so it's higher than the last build's, whatever branch or commit it's from. That also means an older commit, built again, installs as an update. The `versionName` says which commit it is, such as `0.1.31-3c0b602`, with `-changed` when the checkout has uncommitted changes.
+Each build's `versionCode` is the number of seconds since the start of 2025, so it's higher than the last build's, whatever branch or commit it's from, unless the Mac's clock was set back. `update` refuses a number that isn't higher than the last staged one. That also means an older commit, built again, installs as an update. The `versionName` says which commit it is, such as `0.1.31-3c0b602`, with `-changed` when the checkout has uncommitted changes.
 
 ## The update exchange must not change
 
-`phone.py` describes how the app fetches its update, under **Updating the app**. An app that's already on a phone speaks only the version of it that it was built with. If the exchange changes, that app can't fetch the version that knows the new one, and needs a manual install. So don't change those messages, or the frame header, login, proofs, and encryption they stand on. Add new messages beside them. `test_update.py` pins every byte with a client that shares no code with the gateway.
+`phone.py` describes how the app fetches its update, under **Updating the app**. An app that's already on a phone speaks only the version of it that it was built with. If the exchange changes, that app can't fetch the version that knows the new one, and needs a manual install. So don't change those messages, or what they stand on: the frame header, login, proofs, encryption, the ping, and pairing, because a phone whose pairing has run out must pair again before it can update. Add new messages beside them. `test_update.py` pins every byte with a client that shares no code with the gateway.
 
 ## Where things are
 

@@ -39,17 +39,17 @@ For this, the app has two permissions. `REQUEST_INSTALL_PACKAGES` lets it ask An
 
 Before it installs a file, the app checks that:
 
-- its size and SHA-256 are the ones the Mac named when it offered the update
+- its size and SHA-256 are the ones the Mac named in the offer you approved, or that the automatic setting took. Another offer during the download changes nothing
 - it has this app's package name
 - it's signed with the same certificate as the installed app
-- its version number is higher than the installed one
+- its version number is higher than the installed one. The number comes from the time of the build, so an older commit, built again with your key, counts as newer
 
 Android then checks the signature itself. Nothing is offered, sent, or installed during a call.
 
 **The risk.** These checks prove that the update comes from your Mac and your signing key. They can't tell a good update from a bad one. Someone who controls the Mac and the signing key could offer a bad app, and once installed, it has everything this app has: the microphone, the pairing, and the fingerprint prompts you answer.
 
 - **By default, your fingerprint guards each install.** It unlocks the phone's hardware key to sign that one file's checksum, and the app doesn't fetch the file before that. So nothing changes on your phone unless you approve it. Only approve an update you started.
-- **Automatic updates removes that guard.** It's off until you turn it on. On, whatever the Mac offers is installed the next time you open the app with no call on, after the same checks and with no fingerprint.
+- **Automatic updates removes that guard.** It's off until you turn it on, which takes your fingerprint. On, whatever the Mac offers is installed the next time you open the app with no call on, after the same checks and with no fingerprint.
 
 Keep the signing key and its password file outside the repository, readable only by you. The update command never makes a new key.
 
@@ -82,5 +82,5 @@ To use a phone again, pair it with `walkie-gateway serve --pair`.
 
 - **A thief who takes the phone during a call, locked or not,** can talk to that one session only while the Bluetooth headphones stay connected. The call ends at once when they disconnect, which includes running out of battery, and a new call needs your fingerprint. A thief who stays within radio range of your headphones can still talk until you say "hang up" or revoke at the Mac, nothing has been said for 30 minutes, or four hours pass. A call with no Bluetooth headphones connected, whatever the mic, has no headphones to lose, so the thief can talk until nothing has been said for 30 minutes, you revoke at the Mac, or four hours pass. With **Speaker replies** on, they also hear the replies. They can't start another call, or switch to another session, without your fingerprint.
 - **A recording or a copy of your voice.** The speaker check, when enforcing, keeps out other people's voices, not a recording of yours or a software voice made from it. Nothing checks for a recording.
-- **Processes running as you on the Mac.** Any of them can read the socket's folder, so it can hear spoken words as text and speak in Claude's voice to your earbuds. It can relabel a session, so the name you see, and choose with your fingerprint, belongs to another session. It can also replace the phone's public key and grant itself a session, capture a grant at the start of a call or ride a live call by polling the gateway in the session's name, or relay the gateway's traffic. It can have the gateway restart on other code, and put another file in the gateway's folder as an update, which the phone refuses unless it's signed with your key. Such a process can already read your sessions' transcripts and type into your terminals, so this adds little.
+- **Processes running as you on the Mac.** Any of them can read the socket's folder, so it can hear spoken words as text and speak in Claude's voice to your earbuds. It can relabel a session, so the name you see, and choose with your fingerprint, belongs to another session. It can also replace the phone's public key and grant itself a session, capture a grant at the start of a call or ride a live call by polling the gateway in the session's name, or relay the gateway's traffic. It can have the gateway restart, though only from the checkout it already runs from, and put another file in the gateway's folder as an update, which the phone refuses unless it's signed with your key. Such a process can already read your sessions' transcripts and type into your terminals, so this adds little.
 - **A compromised Tailscale account** could reach the gateway's port, or put a device between the phone and the Mac. Such a device can see that a call is on, and how much is said, and it can cut the connection. It can't read a call, add to it, or start one, without the token and your fingerprint. Use two-factor sign-in for Tailscale.

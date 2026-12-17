@@ -62,6 +62,8 @@ public final class UpdateFlowTest {
         new UpdateFlowTest().aCallGoesBeforeAnUpdateUntilItInstalls();
         new UpdateFlowTest().aDroppedConnectionFailsInPlainWords();
         new UpdateFlowTest().aFingerprintIsForOneFile();
+        new UpdateFlowTest().aNewOfferDuringTheDownloadChangesNothing();
+        new UpdateFlowTest().aBadOfferDuringTheDownloadChangesNothing();
         new UpdateFlowTest().theFileMustBeTheOneThatMayReplaceThisApp();
         System.out.println("UpdateFlowTest: ok");
     }
@@ -251,6 +253,25 @@ public final class UpdateFlowTest {
         flow.start(approved);
         assert phone.requests.isEmpty();
         refused("changed");
+    }
+
+    private void aNewOfferDuringTheDownloadChangesNothing() {
+        byte[] other = APK.clone();
+        other[0]++;
+        flow.offered(offer(101));
+        flow.start(flow.offer());
+        flow.offered(UpdateFlow.Offer.of(102, "2", other.length, UpdateFlow.sha256(other)));
+        assert flow.offer().code == 101;
+        serve(other);
+        refused("damaged");
+    }
+
+    private void aBadOfferDuringTheDownloadChangesNothing() {
+        flow.offered(offer(101));
+        flow.start(flow.offer());
+        flow.offered(null);
+        serve(APK);
+        assert phone.installs.size() == 1 && Arrays.equals(phone.installs.get(0), APK);
     }
 
     private static UpdateFlow.App app(String name, long code, String... signers) {

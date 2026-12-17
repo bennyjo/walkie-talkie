@@ -63,9 +63,11 @@ token to seal with yet, so it relies on the tailnet, once.
 
 Updating the app. THIS PART MUST NOT CHANGE, and neither may what it stands on: the frame header,
 the type numbers of CONTROL, SEALED and UPDATE, the challenge, the auth and ok messages' fields named
-here (t, nonce, mac, run, down, up, approved), the proofs, and the seal. An app from before any other
-change must still be able to fetch the version that has it. Add new messages instead. After a login
-that isn't in an approved run:
+here (t, nonce, mac, run, down, up, approved, expired), the proofs, the seal, and ping and pong with
+their ms. Nor may pairing: pair with its code and key, and paired with its token. A pairing lasts
+PAIRING_DAYS, so a phone left for longer pairs again before it can fetch anything. An app from before
+any other change must still be able to fetch the version that has it. Add new messages instead. After
+a login that isn't in an approved run:
 
     gateway  {"t": "update", "code": V, "name": W, "size": Z, "sha256": H}
     phone    {"t": "update-get", "at": O}
