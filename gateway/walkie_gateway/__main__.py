@@ -13,16 +13,17 @@ import subprocess
 import sys
 import time
 
-from . import security, voiceprint
+from . import security, update, voiceprint
 from .conversation import SPEAKER_THRESHOLDS, Conversation
 from .front_desk import MOD_DIR
 from .modlink import ModLink
 from .phone import PhoneServer
-from .speech import OpusDecoder, OpusEncoder, SpeakerCheck, Speech, VoiceDetector, default_models_dir, talk_file
+from .speech import OpusDecoder, OpusEncoder, SpeakerCheck, Speech, VoiceDetector, check_models, default_models_dir, talk_file
 
 log = logging.getLogger("walkie.gateway")
 
 DEFAULT_PORT = 8791
+CODE_DIR = os.path.dirname(os.path.realpath(__file__))     # which checkout this process runs from
 MOD_NAME = "walk-voice"
 MOD_FILES = (".claude-plugin/plugin.json", "hooks/hooks.json")  # and every hooks/*.js
 LOGIN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}")
@@ -37,13 +38,93 @@ def keep_mac_awake():
     return None
 
 
-async def serve(args):
-    state_dir = security.private_dir(args.state)
-    host = security.check_bind(args.bind) if args.bind else security.tailscale_address()
+def _address(args):
+    """Where to listen: the address given, or this Mac's Tailscale address."""
+    return security.check_bind(args.bind) if args.bind else security.tailscale_address()
 
+
+def _probe(host):
+    """Raises SecurityError if this Mac doesn't have the address now. Listens on nothing."""
+    try:
+        with socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET) as probe:
+            probe.bind((host, 0))   # tailscale can name its address while it's stopped
+    except OSError:
+        raise security.SecurityError(
+            "This Mac has no address %s now. If Tailscale is stopped, connect it first." % host) from None
+
+
+def _owner(args, state_dir):
+    """The enrolled voice, or None."""
     owner = voiceprint.load(state_dir, args.models)
     if owner is None and args.enforce_speaker:
         raise voiceprint.VoiceprintError("--enforce-speaker needs a voiceprint. Run walkie-gateway enroll first.")
+    return owner
+
+
+class Restart:
+    """Starts the gateway again on its own checkout's code, in this same process, once nothing would be cut off.
+
+    It never takes a program from the request, so whoever reaches the socket can't have it run another one.
+    """
+
+    def __init__(self, options, phone, stop, program=None):
+        self.options = restart_options(options)
+        self.phone, self.stop = phone, stop
+        self.program = program or os.path.join(os.path.dirname(os.path.abspath(sys.executable)), "walkie-gateway")
+        self.due = False        # start again now. Ctrl+C before then only stops the gateway
+        self.waiting = None
+
+    async def asked(self, body):
+        """The answer to POST /restart. With "check", it only says which code it runs, and whether that code,
+        as it is on disk now, could start with this gateway's options."""
+        if body.get("check"):
+            return {"code": CODE_DIR, "problem": await self._problem()}
+        if not self.waiting:
+            self.waiting = asyncio.ensure_future(self._when_idle())
+        return {"busy": self.phone.busy()}
+
+    async def _problem(self):
+        """What the code on disk says is wrong, or None. It runs with this gateway's own folder and settings."""
+        try:
+            check = await asyncio.create_subprocess_exec(
+                self.program, *self.options, "--check", stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        except OSError as e:
+            return str(e)
+        try:
+            _, err = await asyncio.wait_for(check.communicate(), CHECK_SECONDS)
+        except asyncio.TimeoutError:
+            check.kill()
+            await check.wait()
+            return "its check took too long"
+        return (err.decode(errors="replace").strip()[-2000:] or "its check failed") if check.returncode else None
+
+    async def _when_idle(self):
+        while True:
+            while self.phone.busy():
+                await asyncio.sleep(0.5)
+            problem = await self._problem()  # the checkout may have changed since the command ran
+            if problem:
+                log.warning("not restarting, because the new version can't start: %s", problem)
+                self.waiting = None
+                return
+            if not self.phone.busy():
+                break
+        self.due = True
+        self.stop.set()
+
+
+def restart_options(options):
+    """The options this gateway was started with, without --pair: a restart must not open a new pairing window.
+    The parser also takes --pair cut short, as --pa."""
+    return [option for option in options if not (len(option) > 2 and "--pair".startswith(option))]
+
+
+async def serve(args, options):
+    """Runs until it's told to stop. Returns the program to start in its place, or None."""
+    state_dir = security.private_dir(args.state)
+    host = _address(args)
+    owner = _owner(args, state_dir)
 
     print("Loading the speech models. This takes a few seconds.", flush=True)
     loop = asyncio.get_running_loop()
@@ -62,9 +143,13 @@ async def serve(args):
                                 enforce_speaker=args.enforce_speaker, speaker_thresholds=args.speaker_thresholds)
     store = security.PhoneStore(state_dir)
     pairing = security.PairingWindow() if args.pair else None
-    phone = PhoneServer(store, conversation, pairing)
+    app = update.load(state_dir)
+    phone = PhoneServer(store, conversation, pairing, update=app)
     modlink = ModLink(os.path.join(state_dir, "mod.sock"), conversation)
     conversation.phone, conversation.modlink = phone, modlink
+    stop = asyncio.Event()
+    restart = Restart(options, phone, stop)
+    modlink.restart = restart.asked
 
     await modlink.start()
     port = await phone.start(host, args.port)
@@ -78,17 +163,60 @@ async def serve(args):
     elif not store.paired:
         print("No phone is paired yet. Restart with --pair to pair one.", flush=True)
 
-    stop = asyncio.Event()
+    if app:
+        print("The phone is offered version %s of the app." % app.name, flush=True)
+
     for name in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(name, stop.set)
     await stop.wait()
 
-    print("Stopping.", flush=True)
+    print("Restarting on the new version." if restart.due else "Stopping.", flush=True)
     conversation.stop()
     await phone.stop()
     await modlink.stop()
     if awake:
         awake.terminate()
+    return restart.program if restart.due else None
+
+
+def update_app(args):
+    """Builds the app, refreshes the mod, stages the app for the phone, and restarts the gateway on the new code.
+
+    Everything that can fail runs before anything changes, as far as it can: the build, its checks, and
+    whether the new code could start in the running gateway's place.
+    """
+    keystore = update.signing_key()
+    data, package, code, name = update.build(keystore, args.test_app)
+    update.check_newer(args.state, code)
+    sock = os.path.join(args.state, "mod.sock")
+    status, pid, answer = _post(sock, "/restart", {"check": True}, CHECK_SECONDS + ANSWER_SECONDS)
+    if status not in (None, 200, 404):
+        raise update.UpdateError("The gateway%s didn't answer." % (" running as process %d" % pid if pid else ""))
+    ours = status == 200 and answer.get("code") == CODE_DIR
+    if ours and answer.get("problem"):
+        raise update.UpdateError("The new version can't start with the running gateway's options: %s" % answer["problem"])
+    install([], [], [])
+    try:
+        update.stage(args.state, data, package, code, name)
+        print("Version %s of the app is ready for the phone." % name, flush=True)
+        if ours:
+            status, _, answer = _post(sock, "/restart")
+            if status != 200:
+                raise update.UpdateError("The gateway didn't take the restart. Stop it with Ctrl+C when no call is on, "
+                                         "and start it again.")
+    except (update.UpdateError, security.SecurityError, OSError) as e:
+        raise update.UpdateError("%s\nThe mod was already refreshed, so new sessions use the new one." % e) from e
+    if ours:
+        print("A call or a pairing is on, or just ended. The gateway restarts by itself when that's over."
+              if answer.get("busy") else "The gateway is restarting.", flush=True)
+        print("After that, open the app on the phone and tap Update ready.", flush=True)
+    elif status is None:
+        print("No gateway is running with the state folder %s. The app is offered when you start one." % args.state, flush=True)
+    else:
+        why = "runs from another checkout" if status == 200 else "is from before this command"
+        print("The gateway running now%s %s, so it can't restart on this code. When no call is on, stop it with Ctrl+C "
+              "and start it from this checkout with the same options."
+              % (", process %d," % pid if pid else "", why), flush=True)
 
 
 def install(logins, deny, deny_on, remove_logins=(), allow=(), allow_on=(), name_login=()):
@@ -286,7 +414,8 @@ def revoke(state):
 
     A gateway that takes the connection and doesn't answer is there but stuck, so it's stopped by its process number.
     """
-    answered, pid = _post(os.path.join(state, "mod.sock"), "/revoke")
+    status, pid, _ = _post(os.path.join(state, "mod.sock"), "/revoke")
+    answered = None if status is None else status == 200
     for name in (security.PHONE_FILE, security.PHONE_KEY_FILE):
         try:
             os.unlink(os.path.join(state, name))
@@ -330,28 +459,34 @@ def _thresholds(text):
 
 
 ANSWER_SECONDS = 5      # a running gateway answers at once
+CHECK_SECONDS = 60      # the new version's check loads the speech libraries, which takes a moment
 STOP_SECONDS = 3        # how long a stuck gateway gets to stop before it's killed
 LOCAL_PEERPID = 2       # macOS: getsockopt(SOL_LOCAL, LOCAL_PEERPID) on a Unix socket
 
 
-def _post(path, route):
-    """Whether a gateway answered: True, False if one took the connection and said nothing, or None if none is there.
+def _post(path, route, body=None, seconds=None):
+    """The gateway's HTTP status, 0 if one took the connection and gave no answer, or None if none is there.
 
-    Also the process number of whoever took the connection, or None.
+    Also the process number of whoever took the connection, or None, and the answer itself.
     """
     probe = socket.socket(socket.AF_UNIX)
-    probe.settimeout(ANSWER_SECONDS)
+    probe.settimeout(seconds or ANSWER_SECONDS)
     try:
         probe.connect(path)
     except OSError:
         probe.close()
-        return None, None
+        return None, None, {}
     pid = _peer_pid(probe)
     try:
-        probe.sendall(("POST %s HTTP/1.1\r\nHost: walkie\r\nContent-Length: 2\r\n\r\n{}" % route).encode())
-        return probe.recv(64).startswith(b"HTTP/1.1 200"), pid
-    except OSError:
-        return False, pid
+        content = json.dumps(body or {}).encode()
+        probe.sendall(b"POST %s HTTP/1.1\r\nHost: walkie\r\nContent-Length: %d\r\n\r\n" % (route.encode(), len(content)) + content)
+        answer = b""
+        while part := probe.recv(4096):
+            answer += part
+        head, _, text = answer.partition(b"\r\n\r\n")
+        return int(head.split()[1]), pid, json.loads(text)
+    except (OSError, ValueError, IndexError):
+        return 0, pid, {}
     finally:
         probe.close()
 
@@ -405,6 +540,12 @@ def main(argv=None):
     run.add_argument("--speaker-thresholds", type=_thresholds, default=SPEAKER_THRESHOLDS, metavar="SHORT,MEDIUM,LONG",
                      help="the score a message needs with under 1.5 s of speech, under 3 s, and 3 s or more "
                           "(default: %s)" % ",".join("%.2f" % t for t in SPEAKER_THRESHOLDS))
+    run.add_argument("--check", action="store_true",
+                     help="say what would stop the gateway from starting with these options, and exit")
+    fresh = commands.add_parser("update", help="build and sign the app, offer it to the phone, refresh the mod, and "
+                                               "restart the gateway on this checkout's code once no call is on")
+    fresh.add_argument("--state", default=security.default_state_dir(), help="the gateway's private folder")
+    fresh.add_argument("--test-app", action="store_true", help="build the emulator's test app instead of the phone's")
     voice = commands.add_parser("enroll", help="record your voice at the Mac for the speaker check, or delete it")
     voice.add_argument("--remove", action="store_true", help="delete the voiceprint")
     voice.add_argument("--input", help="the Mac's audio input to record from, by number or name; "
@@ -438,6 +579,13 @@ def main(argv=None):
     if args.command == "install":
         install(args.login, args.deny, args.deny_on, args.remove_login, args.allow, args.allow_on, args.name_login)
         return 0
+    if args.command == "update":
+        try:
+            update_app(args)
+        except (update.UpdateError, security.SecurityError, OSError) as e:
+            print("%s\nThe update stopped. The gateway was left as it was." % e, file=sys.stderr)
+            return 1
+        return 0
     if args.command == "enroll":
         try:
             enroll(args)
@@ -451,7 +599,15 @@ def main(argv=None):
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s", stream=sys.stderr)
     try:
-        asyncio.run(serve(args))
+        if args.check:
+            _probe(_address(args))
+            owner = _owner(args, args.state)
+            check_models(args.models, speaker=owner is not None)
+            return 0
+        options = list(sys.argv[1:] if argv is None else argv)
+        program = asyncio.run(serve(args, options))
+        if program:
+            os.execv(program, [program, *restart_options(options)])  # the same process, so it keeps its terminal
     except (security.SecurityError, FileNotFoundError, RuntimeError) as e:
         print(e, file=sys.stderr)
         return 1

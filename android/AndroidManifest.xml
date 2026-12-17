@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="dev.walkietalkie" android:versionCode="1" android:versionName="0.1.0">
+    package="dev.walkietalkie">
+  <!-- build.sh sets the version. -->
   <!-- Target 36: an app targeting 37 needs a local network permission, and Google's page
        doesn't say whether Tailscale's addresses count. -->
   <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="36"/>
@@ -16,6 +17,9 @@
   <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
   <!-- Call mode, only for the headphones' own mic. -->
   <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+  <!-- The app installs its own updates, which it fetches from the paired Mac. -->
+  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+  <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"/>
   <!-- Android's text-to-speech, for the phone's own few fixed notices. -->
   <queries>
     <intent>
@@ -38,5 +42,6 @@
     </activity>
     <service android:name=".TalkService" android:exported="false"
         android:foregroundServiceType="microphone|mediaPlayback"/>
+    <receiver android:name=".Updater$Result" android:exported="false"/>
   </application>
 </manifest>

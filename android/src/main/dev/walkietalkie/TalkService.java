@@ -72,6 +72,7 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
     private static final String MIC = "mic";
     private static final String LEAK = "leak";  // with the mic choice: how loud the earbuds were heard in that mic
     private static final String SPEAKER_REPLIES = "speakerReplies";
+    private static final String AUTOMATIC_UPDATES = "automaticUpdates";
 
     /** What the screen shows. Written here, read by MainActivity. */
     static final class Status {
@@ -348,6 +349,15 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
     static void setSpeakerReplies(Context context, boolean on) {
         settings(context).edit().putBoolean(SPEAKER_REPLIES, on).apply();
         if (status.running) context.startService(new Intent(context, TalkService.class).setAction(ACTION_MIC));
+    }
+
+    /** Whether an update from the Mac installs by itself, with no fingerprint. Off unless turned on. */
+    static boolean automaticUpdates(Context context) {
+        return settings(context).getBoolean(AUTOMATIC_UPDATES, false);
+    }
+
+    static void setAutomaticUpdates(Context context, boolean on) {
+        settings(context).edit().putBoolean(AUTOMATIC_UPDATES, on).apply();
     }
 
     private static SharedPreferences settings(Context context) {

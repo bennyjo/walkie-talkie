@@ -11,11 +11,13 @@ import android.hardware.biometrics.BiometricManager;
 import android.hardware.biometrics.BiometricPrompt;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.security.keystore.KeyExpiredException;
 import android.security.keystore.KeyPermanentlyInvalidatedException;
 import android.text.InputType;
@@ -85,6 +87,10 @@ public class MainActivity extends Activity {
             + "chosen. On: they play out loud on the phone's speaker for any mic, and anyone nearby hears them. "
             + "Talking over a reply is off then, so tap the red dot to stop one.";
 
+    private static final String UPDATES_TIP = "Off: an update from your Mac waits for a tap and your fingerprint. "
+            + "On: it installs by itself when you open the app, with no fingerprint, so anyone who controls your Mac "
+            + "and its signing key can change this app without asking you.";
+
     private final Handler main = new Handler(Looper.getMainLooper());
     private final PairScreen pairScreen = new PairScreen();
     private Ui ui;
@@ -114,6 +120,12 @@ public class MainActivity extends Activity {
     private LinearLayout homeSpeakerRow;
     private TextView homeSpeakerValue;
     private TextView homeSpeakerTip;
+    private LinearLayout updateRow;
+    private TextView updateValue;
+    private TextView updateNote;
+    private LinearLayout automaticRow;
+    private TextView automaticValue;
+    private TextView automaticTip;
     private TextView homeMicValue;
     private TextView homeTip;
     private TextView pairedLabel;
@@ -148,6 +160,7 @@ public class MainActivity extends Activity {
     private String shownHome;
     private String shownSwitch;
     private boolean resumed;
+    private Updater updater;
 
     // The list of sessions while not talking: a link that can see them, and nothing else.
     private GatewayLink browse;
@@ -181,6 +194,7 @@ public class MainActivity extends Activity {
         super.onCreate(saved);
         if (!Variant.TEST) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         ui = new Ui(this);
+        updater = Updater.get(this);
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(getColor(R.color.bg));
         // Edge to edge: the screens sit inside the system bars and above the keyboard.
@@ -297,6 +311,12 @@ public class MainActivity extends Activity {
         homeDays = ui.note(false);
         content.addView(homeDays, ui.below(Ui.SPACE_M));
 
+        updateRow = row("Update ready", this::update);
+        updateValue = (TextView) updateRow.getChildAt(1);
+        content.addView(updateRow, ui.below(Ui.SPACE_XL));
+        updateNote = ui.note(false);
+        content.addView(updateNote, ui.below(Ui.SPACE_M));
+
         waitCard = ui.card();
         waitTitle = ui.title("Looking for your Mac");
         waitCard.addView(waitTitle);
@@ -332,6 +352,12 @@ public class MainActivity extends Activity {
         homeSpeakerTip = ui.muted(SPEAKER_TIP);
         homeSpeakerTip.setTextSize(14);
         content.addView(homeSpeakerTip, ui.below(Ui.SPACE_M));
+        automaticRow = row("Automatic updates", this::toggleAutomaticUpdates);
+        automaticValue = (TextView) automaticRow.getChildAt(1);
+        content.addView(automaticRow, ui.below(Ui.SPACE_L));
+        automaticTip = ui.muted(UPDATES_TIP);
+        automaticTip.setTextSize(14);
+        content.addView(automaticTip, ui.below(Ui.SPACE_M));
 
         // Pushes the footer to the bottom of a short page.
         content.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1f));
@@ -487,12 +513,18 @@ public class MainActivity extends Activity {
             String kind = message.optString("t");
             if (kind.equals("sessions")) browseSessions = message;
             if (kind.equals("nonce")) main.post(() -> askStart(message.optString("nonce")));
+            if (kind.equals("update")) main.post(() -> updater.offered(message));
+        }
+
+        @Override public void onUpdate(long at, byte[] bytes) {
+            main.post(() -> updater.flow.data(at, bytes));
         }
 
         @Override public void onConnection(boolean connected, String why) {
             browseConnected = connected;
             if (why != null) browseWhy = why;
             if (connected) browseWhy = null;
+            else main.post(updater.flow::lost);
         }
 
         @Override public void onGatewayReset() { }
@@ -511,12 +543,14 @@ public class MainActivity extends Activity {
         browseConnected = false;
         browseSessions = null;
         browse = new GatewayLink(this, pairing, browseListener);
+        updater.use(browse);
         browse.start();
     }
 
     private void stopBrowse() {
         if (browse == null) return;
         browse.stop();
+        updater.drop(browse);
         browse = null;
         browseConnected = false;
     }
@@ -616,6 +650,7 @@ public class MainActivity extends Activity {
     /** A card tapped on Home: the call to that session starts, after the fingerprint. */
     private void startWith(JSONObject session) {
         if (TalkService.status.running || startWanted || asking) return;
+        if (!updater.flow.makeWay()) return; // the row says the app is about to close
         message = null;
         picked = session;
         TalkService.status.why = null;
@@ -653,6 +688,7 @@ public class MainActivity extends Activity {
     private void askStart(String nonce) {
         JSONObject session = picked;
         if (session == null || nonce.isEmpty() || TalkService.status.running || !resumed) return;
+        if (!updater.flow.makeWay()) return;
         String name = rowName(session);
         String run = GatewayLink.newRun();
         String signed = GatewayLink.startMessage(nonce, run, session.optString("id"), session.optString("nonce"));
@@ -671,6 +707,50 @@ public class MainActivity extends Activity {
                 message = "That didn't work. Tap the session again.";
             }
         });
+    }
+
+    /** The update row tapped: Android's permission first, then a fingerprint for this one file, then it installs. */
+    private void update() {
+        UpdateFlow.Offer offer = updater.flow.offer();
+        if (offer == null || asking || startWanted || TalkService.status.running) return;
+        if (updater.flow.step() == UpdateFlow.Step.DOWNLOADING || !updater.flow.makeWay()) return;
+        message = null;
+        picked = null;
+        if (!updater.mayInstall()) {
+            askToInstall();
+            return;
+        }
+        fingerprint("Update to " + offer.name + "?", "The app installs this version from your Mac, then closes.",
+                UpdateFlow.message(offer), signature -> updater.flow.start(offer));
+        render();
+    }
+
+    /** Android lets an app install its own updates only after the owner allows it, once, in the phone's settings. */
+    private void askToInstall() {
+        new AlertDialog.Builder(this)
+                .setMessage("Turn on \"Allow from this source\" so Walkie Talkie can install its own updates, then come back.")
+                .setPositiveButton("Open settings", (dialog, which) -> startActivity(new Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()))))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** Turning it on gives up the fingerprint at each update, so that takes one. Turning it off takes none. */
+    private void toggleAutomaticUpdates() {
+        if (asking || startWanted) return;
+        message = null;
+        picked = null;
+        if (TalkService.automaticUpdates(this)) {
+            TalkService.setAutomaticUpdates(this, false);
+        } else {
+            fingerprint("Turn on automatic updates?", "Updates from your Mac then install without your fingerprint.",
+                    "walkie-automatic-updates", signature -> {
+                        TalkService.setAutomaticUpdates(this, true);
+                        if (isDestroyed()) stopBrowse(); // the phone was turned: the new screen has its own connection
+                        else if (!updater.mayInstall()) askToInstall();
+                    });
+        }
+        render();
     }
 
     private void confirm() {
@@ -998,6 +1078,9 @@ public class MainActivity extends Activity {
             Pairing pairing = Pairing.load(this);
             if (pairing != null) startBrowse(pairing);
         }
+        if (resumed && !startWanted && !asking && browseConnected) updater.flow.automatically();
+        Intent prompt = resumed ? updater.takePrompt() : null;
+        if (prompt != null) startActivity(prompt);
         if (startWanted && browse != null && browseConnected && picked != null && !asking) requestStart();
         if (!Objects.equals(message, seenMessage)) {
             seenMessage = message;
@@ -1042,7 +1125,7 @@ public class MainActivity extends Activity {
 
     private void renderHome(TalkService.Status status, String host) {
         show(greeting, greeting());
-        show(pairedLabel, "Paired with " + host);
+        show(pairedLabel, "Paired with " + host + "\nVersion " + updater.version);
         boolean starting = (startWanted || asking) && picked != null;
         show(homeLine, starting ? "Asking your Mac to start " + rowName(picked) + "."
                 : "Choose a session to start talking.");
@@ -1050,6 +1133,8 @@ public class MainActivity extends Activity {
         String note = message != null ? message : status.why != null ? status.why + "." : null;
         note(homeNote, note, message != null);
         note(homeDays, pairingOver ? null : daysLeft(browseDays), false);
+
+        renderUpdate();
 
         Ui.shown(overCard, pairingOver);
         boolean waiting = !pairingOver && !browseConnected;
@@ -1094,6 +1179,32 @@ public class MainActivity extends Activity {
                         ui.below(Ui.SPACE_S + 2));
             }
         }
+    }
+
+    private void renderUpdate() {
+        UpdateFlow.Offer offer = updater.flow.offer();
+        Ui.shown(updateRow, offer != null);
+        if (offer != null) show(updateValue, offer.name);
+        String problem = updater.flow.problem();
+        String note = problem;
+        switch (updater.flow.step()) {
+            case DOWNLOADING:
+                note = "Getting the update from your Mac.";
+                break;
+            case INSTALLING:
+                note = "Installing the update. The app closes when it's done. Then open it again.";
+                break;
+            case PROMPT:
+                note = "Android asks whether to update. To see its question again, tap Update ready.";
+                break;
+            default:
+                break;
+        }
+        note(updateNote, note, problem != null);
+        boolean settings = browseConnected && !pairingOver;
+        Ui.shown(automaticRow, settings);
+        Ui.shown(automaticTip, settings);
+        show(automaticValue, TalkService.automaticUpdates(this) ? "On" : "Off");
     }
 
     private void renderTalk(TalkService.Status status) {

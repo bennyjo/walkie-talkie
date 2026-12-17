@@ -6,6 +6,7 @@ Each frame is a 4-byte big-endian payload length, a 1-byte type, and the payload
     MIC      4-byte sequence number, then one Opus packet (phone to gateway)
     SPEECH   4-byte sequence number, 2-byte generation, then one Opus packet (gateway to phone)
     SEALED   another frame's type and payload, encrypted and authenticated
+    UPDATE   4-byte offset, then bytes of the app's update from there (gateway to phone)
 
 Login, right after connecting:
 
@@ -59,6 +60,23 @@ id of a session tapped in the app's list, which the gateway answers with a
 To pair instead: phone sends {"t": "pair", "code": C, "key": K}, with K its public
 key, and the gateway answers {"t": "paired", "token": T} and closes. Pairing has no
 token to seal with yet, so it relies on the tailnet, once.
+
+Updating the app. THIS PART MUST NOT CHANGE, and neither may what it stands on: the frame header,
+the type numbers of CONTROL, SEALED and UPDATE, the challenge, the auth and ok messages' fields named
+here (t, nonce, mac, run, down, up, approved, expired), the proofs, the seal, and ping and pong with
+their ms. Nor may pairing: pair with its code and key, and paired with its token. A pairing lasts
+PAIRING_DAYS, so a phone left for longer pairs again before it can fetch anything. An app from before
+any other change must still be able to fetch the version that has it. Add new messages instead. After
+a login that isn't in an approved run:
+
+    gateway  {"t": "update", "code": V, "name": W, "size": Z, "sha256": H}
+    phone    {"t": "update-get", "at": O}
+    gateway  UPDATE, with O and up to UPDATE_CHUNK bytes from there
+
+V is the staged app's versionCode, W its readable version, Z its size in bytes, and H its SHA-256 in
+hex. The gateway sends the first message only if it has an app staged, whatever version the phone
+runs, and the phone decides whether it's newer. The phone asks for the first bytes at 0, and for the
+next ones when those have come, until it has Z bytes. Nothing is offered or sent in an approved run.
 """
 import asyncio
 import collections
@@ -72,9 +90,11 @@ from . import security
 log = logging.getLogger("walkie.phone")
 
 HEADER = struct.Struct(">IB")
-CONTROL, MIC, SPEECH, SEALED = 1, 2, 3, 4
+CONTROL, MIC, SPEECH, SEALED, UPDATE = 1, 2, 3, 4, 5
 MIC_HEADER = struct.Struct(">I")
 SPEECH_HEADER = struct.Struct(">IH")
+UPDATE_HEADER = struct.Struct(">I")
+UPDATE_CHUNK = 16000    # so a sealed UPDATE frame fits in the app's MAX_FRAME
 MAX_FRAME_BEFORE_LOGIN = 2048
 APPROVE_SECONDS = 60    # from asking for a challenge to logging in with its signature
 MAX_FRAME = 16384
@@ -82,6 +102,7 @@ LOGIN_SECONDS = 5
 IDLE_SECONDS = 30       # the phone pings every 5 s, so silence this long means it's gone
 MAX_UNAUTHENTICATED = 4
 MAX_WRITE_BUFFER = 1 << 20
+AFTER_RUN_SECONDS = 8   # a run that just ended is still telling the owner why
 RESUME_FRAMES = 1500    # 30 s of speech
 MIC_GAP_FRAMES = 5      # 100 ms: microphone frames missing beyond this mean words may be missing too
 # A dropped connection, or a frame that isn't what it should be: either way, this connection is over.
@@ -127,8 +148,9 @@ async def read_sealed(reader, seal, limit):
 class PhoneServer:
     """Listens for the phone. One connection at a time: the newest login wins."""
 
-    def __init__(self, store, conversation, pairing=None, clock=time.monotonic):
+    def __init__(self, store, conversation, pairing=None, clock=time.monotonic, update=None):
         self.store = store
+        self.update = update        # the app this gateway offers the phone, an update.StagedApp, or None
         self.clock = clock
         self.conversation = conversation
         self.pairing = pairing
@@ -139,6 +161,7 @@ class PhoneServer:
         self.waiting_logins = 0
         self.run_id = None
         self.approved_run = None    # the run a fingerprint started, until it ends
+        self.run_ended_at = None    # when the last approved run ended
         self.challenge = None       # (nonce, expires): the one challenge a fingerprint may sign
         self.up = -1
         self.sent = collections.deque(maxlen=RESUME_FRAMES)
@@ -172,7 +195,14 @@ class PhoneServer:
 
     def end_run(self):
         """The run is over: nothing more is taken from the phone until a new fingerprint."""
+        if self.approved_run is not None:
+            self.run_ended_at = self.clock()
         self.approved_run = None
+
+    def busy(self):
+        """Whether a restart now would cut something off: a call, the words that end one, or a pairing."""
+        return (self.approved_run is not None or bool(self.pairing and self.pairing.open())
+                or self.run_ended_at is not None and self.clock() - self.run_ended_at < AFTER_RUN_SECONDS)
 
     def send_ended(self, run, why):
         """Tells the phone its run is over, if it's still the run that ended."""
@@ -256,6 +286,8 @@ class PhoneServer:
         for data in resend:
             self._write(data)
         self.conversation.phone_connected()
+        if self.update and not self.approved:
+            self.send_control(self.update.offer())
         try:
             await self._read_loop(reader, seal)
         except security.SecurityError as e:
@@ -358,6 +390,11 @@ class PhoneServer:
         self.pairing = None
         print("Paired with the phone at %s." % peer, flush=True)
 
+    def _send_update(self, at):
+        """The next bytes of the app's update, and never during a call."""
+        if self.update and not self.approved and type(at) is int and 0 <= at < len(self.update.data):
+            self._write(frame(UPDATE, UPDATE_HEADER.pack(at) + self.update.data[at:at + UPDATE_CHUNK]))
+
     async def _read_loop(self, reader, seal):
         while True:
             kind, payload = await asyncio.wait_for(read_sealed(reader, seal, MAX_FRAME), IDLE_SECONDS)
@@ -375,6 +412,8 @@ class PhoneServer:
                 elif message.get("t") == "nonce":
                     self.challenge = (security.new_nonce(), self.clock() + APPROVE_SECONDS)
                     self.send_control({"t": "nonce", "nonce": self.challenge[0]})
+                elif message.get("t") == "update-get":
+                    self._send_update(message.get("at"))
                 elif self.approved:
                     self.conversation.phone_message(message)
                 elif message.get("t") == "hold":  # an ended run's closing notice must not stay silenced
