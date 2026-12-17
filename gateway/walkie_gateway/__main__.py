@@ -43,6 +43,16 @@ def _address(args):
     return security.check_bind(args.bind) if args.bind else security.tailscale_address()
 
 
+def _probe(host):
+    """Raises SecurityError if this Mac doesn't have the address now. Listens on nothing."""
+    try:
+        with socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET) as probe:
+            probe.bind((host, 0))   # tailscale can name its address while it's stopped
+    except OSError:
+        raise security.SecurityError(
+            "This Mac has no address %s now. If Tailscale is stopped, connect it first." % host) from None
+
+
 def _owner(args, state_dir):
     """The enrolled voice, or None."""
     owner = voiceprint.load(state_dir, args.models)
@@ -590,7 +600,7 @@ def main(argv=None):
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s", stream=sys.stderr)
     try:
         if args.check:
-            _address(args)
+            _probe(_address(args))
             owner = _owner(args, args.state)
             check_models(args.models, speaker=owner is not None)
             return 0

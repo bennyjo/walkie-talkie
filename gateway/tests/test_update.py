@@ -404,8 +404,14 @@ class ServeTest(unittest.TestCase):
             code, out = run("serve", "--check", *self.options)
         self.assertEqual(code, 1)
         self.assertIn("Tailscale has no address here.", out)
-        with mock.patch.object(security, "tailscale_address", return_value="100.64.0.1"):
+        with mock.patch.object(security, "tailscale_address", return_value="127.0.0.1"):
             self.assertEqual(run("serve", "--check", *self.options)[0], 0)
+        # Tailscale can still name its address while it's stopped, when this Mac doesn't have it.
+        with mock.patch.object(security, "tailscale_address", return_value="100.64.0.1"):
+            for bind in ([], ["--bind", "100.64.0.1"]):
+                code, out = run("serve", "--check", *self.options, *bind)
+                self.assertEqual(code, 1)
+                self.assertIn("This Mac has no address 100.64.0.1 now.", out)
         os.rmdir(os.path.join(self.models, speech.KOKORO))
         code, out = run("serve", "--check", *self.options, *local)
         self.assertEqual(code, 1)
