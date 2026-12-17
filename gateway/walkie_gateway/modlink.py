@@ -18,7 +18,7 @@ So something that answers on the socket without having asked this gateway can't 
 Any poll in the chosen session's name hears the run, so a process running as this user can.
 
 Any process running as this user can reach this socket. POST /revoke drops the phone's pairing:
-see `walkie-gateway revoke`.
+see `walkie-gateway revoke`. POST /restart starts the gateway again on new code: see `walkie-gateway update`.
 """
 import asyncio
 import collections
@@ -100,6 +100,7 @@ class ModLink:
     def __init__(self, path, conversation):
         self.path = path
         self.conversation = conversation
+        self.restart = None         # serve's answer to POST /restart
         self.sessions = {}
         self.server = None
 
@@ -152,6 +153,8 @@ class ModLink:
             elif path == "/revoke":
                 self.conversation.revoke_phone()
                 await _respond(writer, 200, {})
+            elif path == "/restart" and self.restart:
+                await _respond(writer, 200, await self.restart(body))
             elif path == "/event":
                 self._events(body)
                 await _respond(writer, 200, {})

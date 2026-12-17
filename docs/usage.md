@@ -1,6 +1,6 @@
 # Use Walkie Talkie
 
-This page covers a call from start to end, choosing a mic, switching sessions, pausing, the speaker check, how the gateway decides a message has ended, the timing log, how it talks, and troubleshooting.
+This page covers a call from start to end, choosing a mic, updating the app, switching sessions, pausing, the speaker check, how the gateway decides a message has ended, the timing log, how it talks, and troubleshooting.
 
 ## Start a call
 
@@ -57,6 +57,22 @@ When the call can't hear you, or you can't hear its replies, the phone says so. 
 | Hear the warning tone, then "Didn't catch your voice. Say it again." | The [speaker check](#listen-only-to-your-voice) refused the message, so it didn't reach the session. Say it again, with a little more if it was a single word |
 
 While a reply plays or you speak, the phone lowers other audio, such as music, so you hear the voice over it. The audio comes back to full volume about two seconds after both stop.
+
+## Update the app
+
+After you run [the update command](setup.md#update-to-a-new-version) on the Mac, the app's home screen shows **Update ready** and the new version the next time it connects.
+
+1. Tap **Update ready**. The first time, Android needs your permission for the app to install its own updates: tap **Open settings**, turn on **Allow from this source**, go back, and tap **Update ready** again.
+1. Touch the fingerprint sensor. The app fetches the new version from your Mac, checks it, and installs it. If Android asks whether to update, tap **Update**.
+1. The app closes when the update is done. Open it again. The pairing and your settings stay. The version is at the bottom of the home screen.
+
+Nothing is fetched or installed during a call. If you tap a session while an update is being fetched, the call goes first. If an update fails, the app says why and stays on the version it has.
+
+Android's Advanced Protection can turn off **Allow from this source**. The app can't update itself then, so install the APK by hand.
+
+### Automatic updates
+
+**Automatic updates**, on the app's home screen, is off by default. On, the app installs an update by itself when you open it and no call is on, with no tap and no fingerprint. The app closes when it's done, so open it again. Android may still ask you to confirm. The checks are the same, but nobody approves each update: see [Security](security.md#updates).
 
 ## Switch sessions
 
@@ -278,6 +294,8 @@ You can also ask by voice. Say something like "talk slower from now on" or "keep
 | The app says "Your Mac's answer didn't prove it's your Mac" | The gateway answered with another token, or the gateway is older than the app. Update both, then tap **Pair again** if it goes on. An app older than the gateway says "Can't reach your Mac" instead: update the app |
 | The app says "the gateway isn't running" | Start it on the Mac |
 | The app says "Your Mac refused this phone" | The pairing was revoked, or the phone's address changed. Wait a minute, then tap **Pair again** if it still fails |
+| **Update ready** doesn't show | The app has that version or a newer one, the gateway hasn't restarted since the update command, or the app on the phone is from before updates came over the connection. Install that one by hand once |
+| "The update is signed with another key" | The app on the phone was signed with a different key. Run the update again with `WALKIE_KEYSTORE` set to that key |
 | No sessions in the app | No session has the mod running. Type `/reload-plugins` in a session that started before the install. If it says `0 plugins`, run the install for that session's login. A session in a denied folder, on a login the install didn't name, or in an orchestrated worker never shows. `0 hooks` in that line is normal |
 | The fingerprint prompt says the key has gone | A fingerprint was added to the phone, or the pairing is over 30 days old. Tap **Pair again** |
 | The app says "The key won't sign" or "The fingerprint didn't unlock the key", then an error | The phone's key store refused the key. The error after the message names the exception and its causes. The full trace is in `adb logcat -s walkie` |

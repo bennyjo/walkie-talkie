@@ -21,6 +21,7 @@ import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.ArrayDeque;
+import java.util.Arrays;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import javax.crypto.Cipher;
@@ -54,9 +55,11 @@ final class GatewayLink {
         void onGatewayReset();
         /** The gateway's login answer. False ends the link for good: the run is over, or never began. */
         boolean onLogin(JSONObject answer);
+        /** Bytes of this app's update, from this offset on. */
+        default void onUpdate(long at, byte[] bytes) { }
     }
 
-    private static final int CONTROL = 1, MIC = 2, SPEECH = 3, SEALED = 4;
+    private static final int CONTROL = 1, MIC = 2, SPEECH = 3, SEALED = 4, UPDATE = 5;
     private static final int MAX_FRAME = 16384;
     private static final int CONNECT_TIMEOUT_MS = 5000;
     private static final int LOGIN_TIMEOUT_MS = 5000;
@@ -437,6 +440,9 @@ final class GatewayLink {
                 lastSpeechSeq = header.getInt() & 0xffffffffL;
                 int generation = header.getShort() & 0xffff;
                 listener.onSpeech(generation, plain, 7, length - 6);
+            } else if (type == UPDATE && length >= 4) { // this exchange must not change: see phone.py
+                listener.onUpdate(ByteBuffer.wrap(plain, 1, 4).getInt() & 0xffffffffL,
+                        Arrays.copyOfRange(plain, 5, plain.length));
             } else if (type == CONTROL) {
                 JSONObject message = new JSONObject(new String(plain, 1, length, StandardCharsets.UTF_8));
                 if (message.optString("t").equals("pong")) {

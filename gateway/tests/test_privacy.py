@@ -16,7 +16,8 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(permissions, {"android.permission." + name for name in (
             "INTERNET", "ACCESS_NETWORK_STATE", "RECORD_AUDIO", "FOREGROUND_SERVICE",
             "FOREGROUND_SERVICE_MICROPHONE", "FOREGROUND_SERVICE_MEDIA_PLAYBACK", "POST_NOTIFICATIONS",
-            "WAKE_LOCK", "USE_BIOMETRIC")})
+            "WAKE_LOCK", "USE_BIOMETRIC", "MODIFY_AUDIO_SETTINGS", "REQUEST_INSTALL_PACKAGES",
+            "UPDATE_PACKAGES_WITHOUT_USER_ACTION")})
 
     def test_nothing_from_the_app_goes_to_a_cloud_backup(self):
         self.assertEqual(self.manifest.find("application").get(ANDROID + "allowBackup"), "false")

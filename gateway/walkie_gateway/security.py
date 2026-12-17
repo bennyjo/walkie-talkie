@@ -191,10 +191,11 @@ def signed(key_text, message, signature):
         return False
 
 
-def write_private(path, text):
+def write_private(path, content):
+    """Text or bytes, in a file only this user can read, replaced in one step."""
     fd = os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        f.write(text)
+    with os.fdopen(fd, "wb" if isinstance(content, bytes) else "w") as f:
+        f.write(content)
     os.replace(path + ".new", path)
 
 

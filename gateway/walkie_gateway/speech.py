@@ -120,16 +120,21 @@ class Pace:
         return self.pace
 
 
+def check_models(models_dir, speaker=False):
+    """Raises FileNotFoundError, saying what to do, if a model the gateway needs isn't there."""
+    for name in (PARAKEET, KOKORO, "silero_vad.onnx") + ((SPEAKER_MODEL,) if speaker else ()):
+        path = os.path.join(models_dir, name)
+        if not os.path.exists(path):
+            raise FileNotFoundError("Missing %s. Run gateway/fetch-models.sh, which downloads the speech models." % path)
+
+
 class Speech:
     """The two heavy models, loaded once and kept resident. Each call blocks, so run them in a worker."""
 
     def __init__(self, models_dir, threads=4):
         parakeet = os.path.join(models_dir, PARAKEET)
         kokoro = os.path.join(models_dir, KOKORO)
-        for path in (parakeet, kokoro, os.path.join(models_dir, "silero_vad.onnx")):
-            if not os.path.exists(path):
-                raise FileNotFoundError(
-                    "Missing %s. Run gateway/fetch-models.sh, which downloads the speech models." % path)
+        check_models(models_dir)
         self.models_dir = models_dir
         self.recognizer = sherpa_onnx.OfflineRecognizer.from_transducer(
             encoder=os.path.join(parakeet, "encoder.int8.onnx"),

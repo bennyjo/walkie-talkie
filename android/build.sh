@@ -7,12 +7,27 @@
 #   ./build.sh --debug         the emulator's test APK, out/walkie-talkie-debug.apk, under its own
 #                              package name, so it can't install over the phone's APK
 #   ./build.sh --test          runs the plain Java tests, with no APK and no device
+#   ./build.sh --version       prints the version number and name a build made now would get
+#
+# The version number is the seconds since the start of 2025, so each build's is higher than the last,
+# whatever branch or commit it's from. The version name says which commit it is: 0.1, the number of
+# commits, and the commit, with "-changed" when the checkout has changes that aren't committed.
 #
 # Set WALKIE_KEYSTORE to keep one signing key across builds, so an update installs over the last
 # version. Without it, the key is made in android/.toolchain/ and goes when that folder goes.
 set -euo pipefail
 
 cd "$(dirname "$0")"
+VERSION_CODE=$(($(date +%s) - 1735689600))
+VERSION_NAME=0.1
+if COMMIT="$(git rev-parse --short HEAD 2>/dev/null)"; then
+  VERSION_NAME="0.1.$(git rev-list --count HEAD)-$COMMIT"
+  [ -z "$(git status --porcelain 2>/dev/null)" ] || VERSION_NAME="$VERSION_NAME-changed"
+fi
+if [ "${1:-}" = "--version" ]; then
+  echo "$VERSION_CODE $VERSION_NAME"
+  exit 0
+fi
 VARIANT=release
 OUT_NAME=walkie-talkie.apk
 DEBUG_FLAG=()
@@ -65,20 +80,23 @@ if [ -n "$RUN_TESTS" ]; then
     src/main/dev/walkietalkie/Ducker.java test/dev/walkietalkie/DuckerTest.java \
     src/main/dev/walkietalkie/PairSwap.java src/main/dev/walkietalkie/PairScreen.java test/dev/walkietalkie/PairSwapTest.java \
     src/main/dev/walkietalkie/MicChoice.java src/main/dev/walkietalkie/Wav.java test/dev/walkietalkie/MicChoiceTest.java \
-    src/main/dev/walkietalkie/OwnSound.java test/dev/walkietalkie/OwnSoundTest.java
+    src/main/dev/walkietalkie/OwnSound.java test/dev/walkietalkie/OwnSoundTest.java \
+    src/main/dev/walkietalkie/UpdateFlow.java test/dev/walkietalkie/UpdateFlowTest.java
   "$JAVA_HOME/bin/java" -ea -cp out/test dev.walkietalkie.TalkGateTest
   "$JAVA_HOME/bin/java" -ea -cp out/test dev.walkietalkie.DuckerTest
   "$JAVA_HOME/bin/java" -ea -cp out/test dev.walkietalkie.PairSwapTest
   "$JAVA_HOME/bin/java" -ea -cp out/test dev.walkietalkie.MicChoiceTest
   "$JAVA_HOME/bin/java" -ea -cp out/test dev.walkietalkie.OwnSoundTest
+  "$JAVA_HOME/bin/java" -ea -cp out/test dev.walkietalkie.UpdateFlowTest
   exit 0
 fi
 BUILD="out/$VARIANT"
 
-rm -rf "out/${VARIANT:?}"
+rm -rf "out/${VARIANT:?}" "out/$OUT_NAME" "out/$OUT_NAME.version"
 mkdir -p "$BUILD/classes" "$BUILD/gen"
 "$BT/aapt2" compile --dir res -o "$BUILD/res.zip"
 "$BT/aapt2" link -o "$BUILD/base.apk" --manifest AndroidManifest.xml -I "$JAR" \
+  --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
   --java "$BUILD/gen" ${DEBUG_FLAG[@]+"${DEBUG_FLAG[@]}"} "$BUILD/res.zip"
 # shellcheck disable=SC2046
 "$JAVA_HOME/bin/javac" -Xlint:all,-options -Werror -source 11 -target 11 -classpath "$JAR" -d "$BUILD/classes" \
@@ -100,4 +118,5 @@ if [ ! -f "$KEYSTORE" ]; then
 fi
 "$BT/apksigner" sign --ks "$KEYSTORE" --ks-pass "file:$PASSWORD_FILE" --ks-key-alias walkie "out/$OUT_NAME"
 "$BT/apksigner" verify --min-sdk-version 33 "out/$OUT_NAME"
-echo "Built android/out/$OUT_NAME"
+"$BT/aapt2" dump badging "out/$OUT_NAME" | sed -n 1p > "out/$OUT_NAME.version"  # what walkie-gateway update reads
+echo "Built android/out/$OUT_NAME, version $VERSION_NAME"

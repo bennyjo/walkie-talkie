@@ -34,6 +34,30 @@ A pairing lasts 30 days. Then the app asks you to pair again, with a new code fr
 
 To pair a paired phone again, tap **Pair again**. The current pairing keeps working until the new one succeeds. To leave the form without pairing, tap **Cancel** or go back. Once you tap **Pair**, you can't cancel until that attempt ends.
 
+## Update to a new version
+
+After the first install, one command on the Mac updates everything. Pull the new version into your checkout, then run this from its root:
+
+```sh
+WALKIE_KEYSTORE=/path/to/your/key.jks uv run --project gateway walkie-gateway update
+```
+
+`WALKIE_KEYSTORE` names the key that signed the app on your phone, with its password in a file beside it, at the same path plus `.password`. Android refuses an update signed with another key, so the command stops if either file is missing, and never makes a new key. If you built the app without setting `WALKIE_KEYSTORE`, the key is `android/.toolchain/walkie-talkie.jks`. Move it and its password file outside the checkout, and keep a copy: without it, the only way to a new version is to uninstall the app and pair again.
+
+The command:
+
+1. Builds and signs the app, with a higher version number than any build before it.
+1. Checks that the new version can start with the running gateway's options. If the build or a check fails, it says why, and the running gateway stays as it was.
+1. Refreshes the mod in each login that may connect, as `install` with no `--login` does. Running sessions need `/reload-plugins` once.
+1. Puts the app in the gateway's private folder.
+1. Restarts the gateway in its own terminal, on this checkout's code, with the same options. If a call or a pairing is on, the restart waits until it's over. A gateway started with `--pair` restarts without it.
+
+It doesn't change git. If you started the gateway with `--state` or `WALKIE_TALKIE_STATE`, give `update` the same folder. If no gateway is running, the app is offered when you start one.
+
+Then open the app on the phone and tap **Update ready**: see [Update the app](usage.md#update-the-app).
+
+**The first version with this feature needs one last manual install.** Older apps can't fetch an update, and an older gateway can't restart itself. Install the new APK by hand, signed with the same key as the app on the phone, so it keeps the pairing. The command tells you when you have to restart the gateway by hand.
+
 ## Install the mod
 
 Name each Claude Code login whose sessions may connect. A login is the folder that `CLAUDE_CONFIG_DIR` points at, or `~/.claude` when it isn't set. Nothing is installed into a login you don't name.
@@ -44,7 +68,7 @@ uv run --project gateway walkie-gateway install --login ~/.claude --login ~/.cla
 
 It prints each folder it installed into. Each gets a read-only copy of the mod, not a link to this checkout, so editing or switching branches here doesn't change what your sessions run. Sessions started after that load the mod by themselves. A session that was already running needs `/reload-plugins` typed once.
 
-An install only adds. Logins and deny lists from earlier installs stay, and every install refreshes the copy in each login that may connect. So after you update the checkout, run the command again with no `--login`. To stop a login's sessions from connecting, and remove the mod from it:
+An install only adds. Logins and deny lists from earlier installs stay, and every install refreshes the copy in each login that may connect. So after you update the checkout, run the command again with no `--login`, or run [`update`](#update-to-a-new-version), which does it too. To stop a login's sessions from connecting, and remove the mod from it:
 
 ```sh
 uv run --project gateway walkie-gateway install --remove-login ~/.claude
