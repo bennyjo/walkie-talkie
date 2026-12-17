@@ -550,9 +550,9 @@ public class MainActivity extends Activity {
     private void stopBrowse() {
         if (browse == null) return;
         browse.stop();
+        updater.drop(browse);
         browse = null;
         browseConnected = false;
-        updater.use(null);
     }
 
     // --- actions -----------------------------------------------------------------
@@ -746,7 +746,8 @@ public class MainActivity extends Activity {
             fingerprint("Turn on automatic updates?", "Updates from your Mac then install without your fingerprint.",
                     "walkie-automatic-updates", signature -> {
                         TalkService.setAutomaticUpdates(this, true);
-                        if (!updater.mayInstall()) askToInstall();
+                        if (isDestroyed()) stopBrowse(); // the phone was turned: the new screen has its own connection
+                        else if (!updater.mayInstall()) askToInstall();
                     });
         }
         render();

@@ -34,7 +34,7 @@ Run these from the repository root.
 
 The build needs no Gradle. It downloads a JDK and Android's build tools into `android/.toolchain/`, about 570 MB, and checks their checksums. Nothing is installed system-wide. To keep one signing key across builds, so an update installs over the last version, set `WALKIE_KEYSTORE` to a path outside the repository. `build.sh` makes a key there if there's none. `walkie-gateway update` never does.
 
-Each build's `versionCode` is the number of seconds since the start of 2025, so it's higher than the last build's, whatever branch or commit it's from, unless the Mac's clock was set back. `update` refuses a number that isn't higher than the last staged one. That also means an older commit, built again, installs as an update. The `versionName` says which commit it is, such as `0.1.31-3c0b602`, with `-changed` when the checkout has uncommitted changes.
+Each build's `versionCode` is the number of seconds since the start of 2025, so it's higher than the last build's, whatever branch or commit it's from, unless the Mac's clock was set back. That also means an older commit, built again, installs as an update. The `versionName` says which commit it is, such as `0.1.31-3c0b602`, with `-changed` when the checkout has uncommitted changes. `update` refuses a `versionCode` that isn't higher than the last staged one.
 
 ## The update exchange must not change
 

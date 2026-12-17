@@ -59,10 +59,16 @@ final class Updater implements UpdateFlow.Phone {
         flow = new UpdateFlow(this, me == null ? Long.MAX_VALUE : me.code);
     }
 
-    /** The list's connection, which an update comes over, or null when it has gone. */
+    /** The list's connection, which an update comes over. */
     void use(GatewayLink link) {
         this.link = link;
-        if (link == null) flow.lost();
+    }
+
+    /** That connection has closed. An old screen's doesn't count once a new screen has its own. */
+    void drop(GatewayLink closed) {
+        if (link != closed) return;
+        link = null;
+        flow.lost();
     }
 
     void offered(JSONObject message) {
