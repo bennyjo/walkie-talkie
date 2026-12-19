@@ -9,7 +9,9 @@ Talk with your live Claude Code session, such as [Firstmate](https://github.com/
 You need:
 
 - an Android phone on Android 13 or later, with a fingerprint set up. There's no iPhone app
-- a Mac on Apple silicon, with Claude Code 2.1.318 or later and [uv](https://docs.astral.sh/uv/getting-started/installation/)
+- any other VPN on the phone turned off, because Android runs one at a time, and Tailscale is one
+- a Mac on Apple silicon, with Claude Code 2.1.318 or later, which you've started and signed in to at least once
+- `git` and [uv](https://docs.astral.sh/uv/getting-started/installation/) on the Mac. After installing uv, open a new terminal
 - about 10 minutes, plus a download of about 1 GB
 
 A call gives your voice the same power as your keyboard in that session, so read [the limits](#security) before you rely on this.
@@ -32,7 +34,9 @@ A call gives your voice the same power as your keyboard in that session, so read
 
 1. **Pick a session, and talk.** Leave the terminal running, and start Claude Code in another one. In a session that was already open, type `/reload-plugins`. In the app, tap **Mic** and choose **Phone's mic**, unless you have a [better one](docs/usage.md#choose-a-mic). Then tap the session, and touch the fingerprint sensor.
 
-Before you lock the phone and walk, go to **Settings > Apps > Walkie Talkie > App battery usage**, and choose **Unrestricted**. Next time, start the gateway with `uv run --project gateway walkie-gateway serve`: the pairing lasts 30 days.
+Before you lock the phone and walk, go to **Settings > Apps > Walkie Talkie > App battery usage**, and choose **Unrestricted**. Leave the Mac on, with its lid open: closing the lid puts it to sleep, and the phone can't reach it.
+
+Next time, go to the `walkie-talkie` folder you cloned, and start the gateway with `uv run --project gateway walkie-gateway serve`. The pairing lasts 30 days.
 
 To update later, see [Update to a new version](docs/setup.md#update-to-a-new-version). To keep some folders off the phone, to set up a front desk, or for everything else, see [Documentation](#documentation).
 
@@ -110,13 +114,13 @@ A live session can do anything you can do at its keyboard, so getting into one s
 - **A compromised Tailscale account** could put a device between the phone and the Mac. It could see that a call is on, and how much is said, and cut it, but it couldn't read a call, add to it, or start one without the token and your fingerprint. Use two-factor sign-in for Tailscale.
 - **Programs running as you on the Mac** can reach the gateway's private folder. They can relabel a session, speak in Claude's voice, or grant themselves a session. Such a program can already type into your terminals.
 
-**If you lose your phone,** remove it in the [Tailscale admin console](https://login.tailscale.com/admin/machines) from any browser. That cuts it off at once, wherever you are. Then run this on the Mac:
+**If you lose your phone,** remove it in the [Tailscale admin console](https://login.tailscale.com/admin/machines) from any browser. That cuts it off at once, wherever you are. Then run this on the Mac, from the `walkie-talkie` folder you cloned:
 
 ```sh
 uv run --project gateway walkie-gateway revoke
 ```
 
-**Compared with the Claude app's voice mode:** your audio never leaves your own devices, and every call takes a fingerprint, where the app takes a sign-in that lasts for weeks. In exchange, a voice here reaches a session that can run commands on your Mac, where the app's voice mode reaches the tools you've connected to your account. Anthropic is an audited vendor. This is an early version by one author, and nobody has audited it.
+**Compared with Claude's own voice:** Claude Code has [voice conversations](https://claude.com/changelog/voice-conversations-in-claude-code) in beta, on the web and in the desktop app, and they work in sessions on your Mac too. Here, speech is recognized and spoken on your Mac, every call takes a fingerprint, and you talk from a locked phone. Anthropic is an audited vendor. This is an early version by one author, and nobody has audited it.
 
 The full model is in [docs/security.md](docs/security.md).
 

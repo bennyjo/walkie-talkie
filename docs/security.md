@@ -70,7 +70,7 @@ The reply's own sound can also become a prompt, though that should be rare. Soun
 Do both steps, from the Mac or from any browser and a terminal on the Mac:
 
 1. In the [Tailscale admin console](https://login.tailscale.com/admin/machines), remove the phone. It can no longer reach the Mac.
-1. On the Mac, run:
+1. On the Mac, from the root of your clone of this repository, run:
 
    ```sh
    uv run --project gateway walkie-gateway revoke

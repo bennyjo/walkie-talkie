@@ -1,6 +1,6 @@
 # Use Walkie Talkie
 
-This page covers a call from start to end, choosing a mic, updating the app, switching sessions, pausing, the speaker check, how the gateway decides a message has ended, the timing log, how it talks, and troubleshooting.
+This page covers a call from start to end, choosing a mic, updating the app, switching sessions, pausing, the speaker check, how the gateway decides a message has ended, the timing log, how it talks, and troubleshooting. Run its commands from the root of your clone of this repository.
 
 ## Start a call
 
@@ -294,9 +294,9 @@ You can also ask by voice. Say something like "talk slower from now on" or "keep
 | `Another program on this Mac already listens on ...` or `A gateway is already running` | A gateway is running in another terminal. Stop it there with Ctrl+C, then run the command again |
 | `Missing ... Run gateway/fetch-models.sh` | The speech models aren't downloaded yet |
 | `Checksum mismatch for ...` | The download was damaged, or the file changed at its source. Nothing from it was installed. Run the command again. If it goes on, [open an issue](https://github.com/bennyjo/walkie-talkie/issues) |
-| Pairing says "That didn't work. Check the address, and that the code is still valid" | The code ran out after two minutes, was used, or was mistyped three times. For a new one, press Ctrl+C on the Mac and run the same command again. If a fresh code fails too, check the address, and that Tailscale is connected on the phone |
+| Pairing says "That didn't work. Check the address, and that the code is still valid" | The code ran out after two minutes, was used, or was mistyped three times. For a new one, press Ctrl+C on the Mac and run the same command again. If a fresh code fails too, check the address, turn off any other VPN on the phone, and check that Tailscale is connected there |
 | The app says "Connecting to the Mac" | Check Tailscale on both ends, and that the gateway is running |
-| The app says "Can't reach your Mac" | Turn off any VPN that blocks Tailscale, check Tailscale on both ends, and check the Mac is awake |
+| The app says "Can't reach your Mac" | Turn off any VPN that blocks Tailscale, check Tailscale on both ends, and check the Mac is awake, with its lid open |
 | The app says "Tailscale isn't connected on this phone" | The phone has no VPN network, so the app sends nothing. Connect Tailscale on the phone |
 | The app says "Your Mac's answer didn't prove it's your Mac" | The gateway answered with another token, or the gateway is older than the app. Update both, then tap **Pair again** if it goes on. An app older than the gateway says "Can't reach your Mac" instead: update the app |
 | The app says "the gateway isn't running" | Start it on the Mac |

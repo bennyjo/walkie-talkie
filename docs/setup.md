@@ -29,7 +29,7 @@ It checks that Tailscale is connected and that no gateway is running, and then r
 
 **The pairing code** works once and lasts two minutes, so the command waits until you press Enter. For a new code, press Ctrl+C and run the command again, or run `uv run --project gateway walkie-gateway serve --pair`.
 
-The gateway listens on the Mac's Tailscale address. It keeps the Mac awake while it runs, and it stops with Ctrl+C. After pairing, start it with:
+The gateway listens on the Mac's Tailscale address. It keeps the Mac awake while it runs, and it stops with Ctrl+C. Leave the Mac's lid open: closing it puts a MacBook to sleep, unless it's on power with an external display, and then the phone can't reach it. After pairing, start it with:
 
 ```sh
 uv run --project gateway walkie-gateway serve
@@ -68,6 +68,8 @@ A downloaded app updates when you download the next release. It can't use [**Upd
 android/build.sh
 adb install android/out/walkie-talkie.apk
 ```
+
+The second command needs `adb`, from Google's [platform tools](https://developer.android.com/tools/releases/platform-tools), and the phone connected by USB with [USB debugging](https://developer.android.com/studio/debug/dev-options) on.
 
 The build needs no Gradle. The first one downloads a JDK and Android's build tools into `android/.toolchain/`, about 570 MB, and checks their checksums. The app is signed with your own key, which the build makes the first time. Keep that key: see [If you build the app yourself](#if-you-build-the-app-yourself).
 
