@@ -37,6 +37,7 @@ class Server(http.server.ThreadingHTTPServer):
         self.files = files
         self.asked = []     # (file, the byte it was asked to start from)
         self.cut = {}       # file: how many bytes to send before the connection drops
+        self.busy = False   # answers 503 to everything
         self.ranges = True
 
 
@@ -47,6 +48,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         start = re.fullmatch(r"bytes=(\d+)-", self.headers.get("Range", ""))
         start = int(start[1]) if start else 0
         server.asked.append((name, start))
+        if server.busy:
+            self.send_error(503)
+            return
         if not server.ranges:
             start = 0
         if start >= len(data):
@@ -92,10 +96,10 @@ class FetchModelsTest(unittest.TestCase):
         with open(self.script, "w") as f:
             f.write(script)
 
-    def fetch(self):
-        env = {"PATH": os.environ["PATH"], "HOME": os.path.dirname(self.models), "WALKIE_TALKIE_MODELS": self.models}
+    def fetch(self, path=os.environ["PATH"], before=""):
+        env = {"PATH": path, "HOME": os.path.dirname(self.models), "WALKIE_TALKIE_MODELS": self.models}
         self.server.asked.clear()
-        return subprocess.run(["/bin/bash", self.script], env=env, stdin=subprocess.DEVNULL, capture_output=True,
+        return subprocess.run(["/bin/bash", "-c", before + 'exec /bin/bash "$0"', self.script], env=env, stdin=subprocess.DEVNULL, capture_output=True,
                               text=True, timeout=60)
 
     def names(self):
@@ -176,14 +180,52 @@ class FetchModelsTest(unittest.TestCase):
         self.assertEqual(self.fetch().returncode, 0)
         self.assertComplete()
 
-    def test_unpacking_that_was_interrupted_leaves_no_voice_model_and_the_next_run_recovers(self):
-        half = os.path.join(self.models, ".%s.new" % KOKORO, KOKORO)
-        os.makedirs(half)
-        with open(os.path.join(half, "model.onnx"), "w") as f:
-            f.write("vo")
+    def test_a_busy_server_costs_nothing_that_already_came(self):
+        self.server.cut = {"encoder.int8.onnx": 700}
+        self.assertNotEqual(self.fetch().returncode, 0)
+        self.server.cut, self.server.busy = {}, True
+        self.assertNotEqual(self.fetch().returncode, 0)
+        self.assertEqual(set(self.server.asked), {("encoder.int8.onnx", 700)})
+        self.server.busy = False
+        done = self.fetch()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.server.asked[0], ("encoder.int8.onnx", 700))
+        self.assertComplete()
+
+    def test_a_partial_download_longer_than_the_file_is_thrown_away(self):
+        staging = os.path.join(self.models, ".%s.new" % PARAKEET)
+        os.makedirs(staging)
+        with open(os.path.join(staging, "encoder.int8.onnx.part"), "wb") as f:
+            f.write(b"x" * 5000)
+        self.assertNotEqual(self.fetch().returncode, 0)     # the server has nothing past that, so the pin catches it
         self.assertEqual(self.fetch().returncode, 0)
         self.assertComplete()
-        self.assertEqual(self.read(KOKORO, "model.onnx"), b"voice")
+
+    def test_a_script_that_cant_write_files_leaves_the_models_in_use_alone(self):
+        self.assertEqual(self.fetch().returncode, 0)
+        done = self.fetch(before="ulimit -f 0; ")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertComplete()
+        # One file is damaged, so there's something to replace, but the replacement can't be written.
+        with open(os.path.join(self.models, PARAKEET, "tokens.txt"), "wb") as f:
+            f.write(b"damaged")
+        self.assertNotEqual(self.fetch(before="ulimit -f 0; ").returncode, 0)
+        self.assertEqual(sorted(os.listdir(os.path.join(self.models, PARAKEET))), sorted(PARAKEET_FILES))
+        self.assertEqual(self.read(PARAKEET, "encoder.int8.onnx"), self.files["encoder.int8.onnx"])
+
+    def test_unpacking_that_stops_halfway_names_no_voice_model_and_leaves_nothing_behind(self):
+        stand_in = os.path.join(os.path.dirname(self.models), "bin")
+        os.makedirs(stand_in)
+        with open(os.path.join(stand_in, "tar"), "w") as f:     # unpacks, leaves a file of its own, and fails
+            f.write('#!/bin/sh\n/usr/bin/tar "$@"\ntouch "$4/%s/half-written"\nexit 1\n' % KOKORO)
+        os.chmod(os.path.join(stand_in, "tar"), 0o755)
+        self.assertNotEqual(self.fetch(path=stand_in + ":" + os.environ["PATH"]).returncode, 0)
+        self.assertFalse(os.path.exists(os.path.join(self.models, KOKORO)))
+        self.assertTrue(os.path.exists(os.path.join(self.models, ".%s.new" % KOKORO, KOKORO, "half-written")))
+        self.assertEqual(self.fetch().returncode, 0)
+        self.assertEqual(self.names(), ["silero_vad.onnx", SPEAKER])    # the archive was whole, so it isn't fetched again
+        self.assertEqual(sorted(os.listdir(os.path.join(self.models, KOKORO))), ["espeak-ng-data", "model.onnx", "voices.bin"])
+        self.assertComplete()
 
 
 if __name__ == "__main__":

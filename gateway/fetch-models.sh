@@ -20,8 +20,8 @@ fetch() { # url sha256 path
     curl -fL --retry 3 -C - -o "$path.part" "$url" || failed=$?
     case $failed in
       0) ;;
-      22 | 33) rm -f "$path.part" ;;  # the server can't carry on from there, so start over
-      *) exit "$failed" ;;            # such as no network: keep what came
+      33) rm -f "$path.part" ;;   # the server can't carry on from there, so start over
+      *) exit "$failed" ;;        # such as no network, or a busy server: keep what came
     esac
   fi
   [ -s "$path.part" ] || curl -fL --retry 3 -o "$path.part" "$url"
@@ -39,24 +39,26 @@ fetch() { # url sha256 path
 # with another export, and can be again.
 PARAKEET=sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8
 PARAKEET_URL=https://huggingface.co/csukuangfj/$PARAKEET/resolve/2bda32ec70b097a55adaa07d9a7173915b43cc78
-PARAKEET_FILES="\
-acfc2b4456377e15d04f0243af540b7fe7c992f8d898d751cf134c3a55fd2247 encoder.int8.onnx
-179e50c43d1a9de79c8a24149a2f9bac6eb5981823f2a2ed88d655b24248db4e decoder.int8.onnx
-3164c13fc2821009440d20fcb5fdc78bff28b4db2f8d0f0b329101719c0948b3 joiner.int8.onnx
-d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d tokens.txt"
+PARAKEET_FILES=(
+  acfc2b4456377e15d04f0243af540b7fe7c992f8d898d751cf134c3a55fd2247:encoder.int8.onnx
+  179e50c43d1a9de79c8a24149a2f9bac6eb5981823f2a2ed88d655b24248db4e:decoder.int8.onnx
+  3164c13fc2821009440d20fcb5fdc78bff28b4db2f8d0f0b329101719c0948b3:joiner.int8.onnx
+  d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d:tokens.txt
+)
 
-parakeet_complete() {
-  local sha name
-  while read -r sha name; do
-    matches "$sha" "$MODELS/$PARAKEET/$name" || return 1
-  done <<< "$PARAKEET_FILES"
+parakeet_complete() { # folder
+  local file
+  for file in "${PARAKEET_FILES[@]}"; do
+    matches "${file%%:*}" "$1/${file#*:}" || return 1
+  done
 }
 
-if ! parakeet_complete; then
+if ! parakeet_complete "$MODELS/$PARAKEET"; then
   mkdir -p "$MODELS/.$PARAKEET.new"
-  while read -r sha name; do
-    fetch "$PARAKEET_URL/$name" "$sha" "$MODELS/.$PARAKEET.new/$name"
-  done <<< "$PARAKEET_FILES"
+  for file in "${PARAKEET_FILES[@]}"; do
+    fetch "$PARAKEET_URL/${file#*:}" "${file%%:*}" "$MODELS/.$PARAKEET.new/${file#*:}"
+  done
+  parakeet_complete "$MODELS/.$PARAKEET.new" || exit 1  # the folder in use goes only once there's a checked one
   rm -rf "${MODELS:?}/$PARAKEET"
   mv "$MODELS/.$PARAKEET.new" "$MODELS/$PARAKEET"
 fi
