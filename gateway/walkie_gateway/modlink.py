@@ -106,7 +106,7 @@ class ModLink:
 
     async def start(self):
         if os.path.exists(self.path):
-            if _in_use(self.path):
+            if in_use(self.path):
                 raise RuntimeError("Another gateway is already running on %s." % self.path)
             os.unlink(self.path)
         old_umask = os.umask(0o177)
@@ -236,7 +236,7 @@ async def _respond(writer, status, obj):
     await writer.wait_closed()
 
 
-def _in_use(path):
+def in_use(path):
     probe = socket.socket(socket.AF_UNIX)
     try:
         probe.connect(path)

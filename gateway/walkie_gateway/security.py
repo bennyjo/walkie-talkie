@@ -23,6 +23,7 @@ import json
 import math
 import os
 import secrets
+import shutil
 import stat
 import struct
 import subprocess
@@ -34,6 +35,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 TAILNET = ipaddress.ip_network("100.64.0.0/10")
+TAILSCALE_APP = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
 PAIR_SECONDS = 120
 PAIR_TRIES = 3
 FAILURE_LIMIT = 5       # failed logins in FAILURE_WINDOW close the door for FAILURE_LOCKOUT
@@ -78,15 +80,29 @@ def is_tailnet(address):
     return ip.version == 4 and ip in TAILNET
 
 
+def tailscale_command():
+    """Tailscale's command line: the one on PATH, or the one inside the Mac app, which puts none on PATH by itself."""
+    command = shutil.which("tailscale") or (TAILSCALE_APP if os.access(TAILSCALE_APP, os.X_OK) else None)
+    if not command:
+        raise SecurityError("Tailscale isn't installed on this Mac. Get it from https://tailscale.com/download, sign in "
+                            "with the account your phone uses, and run this again.")
+    return command
+
+
 def tailscale_address():
     """This Mac's Tailscale IPv4 address. Reads it only: `tailscale ip` changes nothing."""
+    command = tailscale_command()
     try:
-        out = subprocess.run(["tailscale", "ip", "-4"], capture_output=True, text=True, timeout=10)
+        # The variable keeps the app's own program a command, wherever this runs from: it never opens the app.
+        out = subprocess.run([command, "ip", "-4"], env={**os.environ, "TAILSCALE_BE_CLI": "1"},
+                             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.TimeoutExpired) as e:
-        raise SecurityError("Can't read the Tailscale address: %s" % e) from e
+        raise SecurityError("Can't read the Tailscale address: %s. Open the Tailscale app, check that it's connected, "
+                            "and run this again." % e) from e
     address = out.stdout.strip().splitlines()[0] if out.stdout.strip() else ""
     if out.returncode != 0 or not address or not is_tailnet(address):
-        raise SecurityError("Tailscale has no address here. Connect this Mac to the tailnet first.")
+        raise SecurityError("Tailscale isn't connected on this Mac. Open the Tailscale app, sign in with the account "
+                            "your phone uses, connect, and run this again.")
     return address
 
 
