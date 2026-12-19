@@ -1,6 +1,6 @@
 [project]
 name = "walkie-gateway"
-version = "0.1.0"
+version = "0.2.0"
 description = "Mac gateway between the Walkie Talkie phone app and live Claude Code sessions"
 requires-python = ">=3.12"
 license = "Apache-2.0"

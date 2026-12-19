@@ -10,8 +10,8 @@
 #   ./build.sh --version       prints the version number and name a build made now would get
 #
 # The version number is the seconds since the start of 2025, so each build's is higher than the last,
-# whatever branch or commit it's from, unless the Mac's clock was set back. The version name says which commit it is: 0.1, the number of
-# commits, and the commit, with "-changed" when the checkout has changes that aren't committed.
+# whatever branch or commit it's from, unless the Mac's clock was set back. The version name is the version in
+# gateway/pyproject.toml and the commit, with "-changed" when the checkout has changes that aren't committed.
 #
 # Set WALKIE_KEYSTORE to keep one signing key across builds, so an update installs over the last
 # version. Without it, the key is made in android/.toolchain/ and goes when that folder goes.
@@ -19,9 +19,9 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 VERSION_CODE=$(($(date +%s) - 1735689600))
-VERSION_NAME=0.1
+VERSION_NAME="$(sed -n 's/^version = "\(.*\)"$/\1/p' ../gateway/pyproject.toml)"
 if COMMIT="$(git rev-parse --short HEAD 2>/dev/null)"; then
-  VERSION_NAME="0.1.$(git rev-list --count HEAD)-$COMMIT"
+  VERSION_NAME="$VERSION_NAME-$COMMIT"
   [ -z "$(git status --porcelain 2>/dev/null)" ] || VERSION_NAME="$VERSION_NAME-changed"
 fi
 if [ "${1:-}" = "--version" ]; then
