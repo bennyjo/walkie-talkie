@@ -272,7 +272,7 @@ public class MainActivity extends Activity {
         content.addView(wordmark());
         pairHeadline = ui.display("Pair with your Mac");
         content.addView(pairHeadline, ui.below(Ui.SPACE_XXL + Ui.SPACE_S));
-        content.addView(ui.muted("On your Mac, start the gateway with --pair. It shows the Mac's address "
+        content.addView(ui.muted("On your Mac, run the setup command and press Enter, or start the gateway with --pair. It shows the Mac's address "
                 + "and an 8-digit code that works once, for two minutes."), ui.below(Ui.SPACE_M));
 
         LinearLayout card = ui.card();

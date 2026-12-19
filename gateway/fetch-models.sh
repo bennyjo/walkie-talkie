@@ -1,52 +1,87 @@
 #!/bin/bash
-# Downloads the speech models and the speaker model, checks each against its pinned SHA-256, and unpacks them.
-# Takes about 1 GB, and needs about 2 GB free while downloading. Models go to $WALKIE_TALKIE_MODELS, by default ~/.local/share/walkie-talkie/models.
+# Downloads the speech models and the speaker model, and checks each against its pinned SHA-256.
+# Takes about 1 GB, and needs about 1.5 GB free while downloading. Models go to $WALKIE_TALKIE_MODELS, by default
+# ~/.local/share/walkie-talkie/models. Run it again after an interrupted download: it carries on where that one stopped.
 set -euo pipefail
 
 MODELS="${WALKIE_TALKIE_MODELS:-$HOME/.local/share/walkie-talkie/models}"
-BASE=https://github.com/k2-fsa/sherpa-onnx/releases/download
+RELEASES=https://github.com/k2-fsa/sherpa-onnx/releases/download
 mkdir -p "$MODELS"
 
-fetch() { # url sha256 file
-  local url=$1 sha=$2 file=$3
-  if [ ! -f "$MODELS/$file" ] || ! echo "$sha  $MODELS/$file" | shasum -a 256 -c --status; then
-    echo "Downloading $file"
-    curl -fL --retry 3 -o "$MODELS/$file.part" "$url"
-    if ! echo "$sha  $MODELS/$file.part" | shasum -a 256 -c --status; then
-      echo "Checksum mismatch for $file. Nothing was installed." >&2
-      exit 1
-    fi
-    mv "$MODELS/$file.part" "$MODELS/$file"
-  fi
+matches() { # sha256 path
+  [ -f "$2" ] && echo "$1  $2" | shasum -a 256 -c --status
 }
 
-unpack() { # archive folder
-  if [ ! -d "$MODELS/$2" ]; then
-    echo "Unpacking $1"
-    tar xjf "$MODELS/$1" -C "$MODELS"
+fetch() { # url sha256 path
+  local url=$1 sha=$2 path=$3 failed=0
+  if matches "$sha" "$path"; then return; fi
+  echo "Downloading $(basename "$path")"
+  if [ -s "$path.part" ] && ! matches "$sha" "$path.part"; then
+    curl -fL --retry 3 -C - -o "$path.part" "$url" || failed=$?
+    case $failed in
+      0) ;;
+      33) rm -f "$path.part" ;;   # the server can't carry on from there, so start over
+      *) exit "$failed" ;;        # such as no network, or a busy server: keep what came
+    esac
   fi
-  rm -f "${MODELS:?}/${1:?}"
+  [ -s "$path.part" ] || curl -fL --retry 3 -o "$path.part" "$url"
+  if ! matches "$sha" "$path.part"; then
+    rm -f "$path.part"
+    echo "Checksum mismatch for $(basename "$path"), so it wasn't installed. Run this again. If it goes on, the file changed at its source." >&2
+    exit 1
+  fi
+  mv "$path.part" "$path"
 }
 
-fetch "$BASE/asr-models/silero_vad.onnx" \
-  9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6 silero_vad.onnx
+# A model made of several files is put together in a hidden folder, and gets its real name only once it's complete.
 
+# The transcriber, as separate files at a fixed revision: the archive in sherpa-onnx's own release was replaced
+# with another export, and can be again.
 PARAKEET=sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8
-if [ ! -d "$MODELS/$PARAKEET" ]; then
-  fetch "$BASE/asr-models/$PARAKEET.tar.bz2" \
-    5793d0fd397c5778d2cf2126994d58e9d56b1be7c04d13c7a15bb1b4eafb16bf "$PARAKEET.tar.bz2"
-  unpack "$PARAKEET.tar.bz2" "$PARAKEET"
+PARAKEET_URL=https://huggingface.co/csukuangfj/$PARAKEET/resolve/2bda32ec70b097a55adaa07d9a7173915b43cc78
+PARAKEET_FILES=(
+  acfc2b4456377e15d04f0243af540b7fe7c992f8d898d751cf134c3a55fd2247:encoder.int8.onnx
+  179e50c43d1a9de79c8a24149a2f9bac6eb5981823f2a2ed88d655b24248db4e:decoder.int8.onnx
+  3164c13fc2821009440d20fcb5fdc78bff28b4db2f8d0f0b329101719c0948b3:joiner.int8.onnx
+  d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d:tokens.txt
+)
+
+parakeet_complete() { # folder
+  local file
+  for file in "${PARAKEET_FILES[@]}"; do
+    matches "${file%%:*}" "$1/${file#*:}" || return 1
+  done
+}
+
+if ! parakeet_complete "$MODELS/$PARAKEET"; then
+  mkdir -p "$MODELS/.$PARAKEET.new"
+  for file in "${PARAKEET_FILES[@]}"; do
+    fetch "$PARAKEET_URL/${file#*:}" "${file%%:*}" "$MODELS/.$PARAKEET.new/${file#*:}"
+  done
+  parakeet_complete "$MODELS/.$PARAKEET.new" || exit 1  # the folder in use goes only once there's a checked one
+  rm -rf "${MODELS:?}/$PARAKEET"
+  mv "$MODELS/.$PARAKEET.new" "$MODELS/$PARAKEET"
 fi
+rm -f "$MODELS/$PARAKEET.tar.bz2" "$MODELS/$PARAKEET.tar.bz2.part"  # left by an earlier version of this script
 
 KOKORO=kokoro-en-v0_19
 if [ ! -d "$MODELS/$KOKORO" ]; then
-  fetch "$BASE/tts-models/$KOKORO.tar.bz2" \
-    912804855a04745fa77a30be545b3f9a5d15c4d66db00b88cbcd4921df605ac7 "$KOKORO.tar.bz2"
-  unpack "$KOKORO.tar.bz2" "$KOKORO"
+  fetch "$RELEASES/tts-models/$KOKORO.tar.bz2" \
+    912804855a04745fa77a30be545b3f9a5d15c4d66db00b88cbcd4921df605ac7 "$MODELS/$KOKORO.tar.bz2"
+  echo "Unpacking $KOKORO.tar.bz2"
+  rm -rf "$MODELS/.$KOKORO.new"
+  mkdir "$MODELS/.$KOKORO.new"
+  tar xjf "$MODELS/$KOKORO.tar.bz2" -C "$MODELS/.$KOKORO.new"
+  mv "$MODELS/.$KOKORO.new/$KOKORO" "$MODELS/$KOKORO"
+  rmdir "$MODELS/.$KOKORO.new"
 fi
+rm -f "$MODELS/$KOKORO.tar.bz2"
+
+fetch "$RELEASES/asr-models/silero_vad.onnx" \
+  9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6 "$MODELS/silero_vad.onnx"
 
 # 3D-Speaker's CAM++, for the speaker check. The release can be uploaded again, so the pin matters.
-fetch "$BASE/speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx" \
-  98daf9bcf1c8abf3db374fec4c27a5eda7c58705bb3f180d057b085a72a88bb5 3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx
+fetch "$RELEASES/speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx" \
+  98daf9bcf1c8abf3db374fec4c27a5eda7c58705bb3f180d057b085a72a88bb5 "$MODELS/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx"
 
 echo "Models are ready in $MODELS"

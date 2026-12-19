@@ -8,5 +8,6 @@ android/out/
 *.apk
 *.jks
 *.keystore
+*.password
 .DS_Store
 mod/walk-voice/.claude-plugin/types/

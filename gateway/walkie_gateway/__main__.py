@@ -1,6 +1,7 @@
 """Runs the gateway. See README.md, or run: walkie-gateway serve --help"""
 import argparse
 import asyncio
+import errno
 import json
 import logging
 import os
@@ -11,12 +12,13 @@ import socket
 import stat
 import subprocess
 import sys
+import termios
 import time
 
 from . import security, update, voiceprint
 from .conversation import SPEAKER_THRESHOLDS, Conversation
 from .front_desk import MOD_DIR
-from .modlink import ModLink
+from .modlink import ModLink, in_use
 from .phone import PhoneServer
 from .speech import OpusDecoder, OpusEncoder, SpeakerCheck, Speech, VoiceDetector, check_models, default_models_dir, talk_file
 
@@ -43,14 +45,20 @@ def _address(args):
     return security.check_bind(args.bind) if args.bind else security.tailscale_address()
 
 
-def _probe(host):
-    """Raises SecurityError if this Mac doesn't have the address now. Listens on nothing."""
+def _probe(host, port=0):
+    """Raises SecurityError if this Mac doesn't have the address now, or the port is taken. Listens on nothing."""
     try:
         with socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET) as probe:
-            probe.bind((host, 0))   # tailscale can name its address while it's stopped
-    except OSError:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)     # as serve does: a port just closed is free
+            probe.bind((host, port))    # tailscale can name its address while it's stopped
+    except OSError as e:
+        if e.errno == errno.EADDRINUSE:
+            raise security.SecurityError(
+                "Another program on this Mac already listens on %s, port %d. If it's a gateway, stop it with Ctrl+C in "
+                "its own terminal, and run this again." % (host, port)) from None
         raise security.SecurityError(
-            "This Mac has no address %s now. If Tailscale is stopped, connect it first." % host) from None
+            "This Mac has no address %s now. If Tailscale is stopped, open the Tailscale app, connect, and run this "
+            "again." % host) from None
 
 
 def _owner(args, state_dir):
@@ -158,8 +166,9 @@ async def serve(args, options):
 
     print("Listening for the phone on %s, port %d." % (host, port), flush=True)
     if pairing:
-        print("Pairing code: %s. In the app, enter this Mac's address and the code within %d seconds."
-              % (pairing.code, security.PAIR_SECONDS), flush=True)
+        print("Pairing code: %s. In the app, enter the address %s and the code within %d seconds."
+              % (pairing.code, host, security.PAIR_SECONDS), flush=True)
+        print("If the code runs out, press Ctrl+C and run the same command again for a new one.", flush=True)
     elif not store.paired:
         print("No phone is paired yet. Restart with --pair to pair one.", flush=True)
 
@@ -217,6 +226,62 @@ def update_app(args):
         print("The gateway running now%s %s, so it can't restart on this code. When no call is on, stop it with Ctrl+C "
               "and start it from this checkout with the same options."
               % (", process %d," % pid if pid else "", why), flush=True)
+
+
+def set_up(args):
+    """From a fresh checkout to a pairing code: downloads the models, installs the mod, and starts the gateway.
+
+    Each step is a command of its own, and running them all again is safe: a complete download and an installed
+    login stay as they are, and a paired phone works until another one pairs. What would stop the last step is
+    checked before the first one, because the download is long.
+    """
+    if in_use(os.path.join(args.state, "mod.sock")):
+        raise SystemExit("A gateway is already running on this Mac. To pair a phone with it, stop it with Ctrl+C in its own "
+                         "terminal, and run this again.")
+    logins = _setup_logins(args.login)
+    _probe(_address(args), args.port)
+
+    print("\n1. Speech models", flush=True)
+    script = os.path.join(CODE_DIR, "..", "fetch-models.sh")
+    if not os.path.isfile(script):
+        raise SystemExit("There's no %s. Run this command from a checkout of the repository." % os.path.normpath(script))
+    if subprocess.run([script], env={**os.environ, "WALKIE_TALKIE_MODELS": args.models}, stdin=subprocess.DEVNULL).returncode:
+        raise SystemExit("The speech models didn't all download. Run this again to carry on from there.")
+
+    print("\n2. The mod, in Claude Code", flush=True)
+    install(logins, [], [])
+
+    print("\n3. Pair your phone", flush=True)
+    print("On the phone, connect Tailscale and open the Walkie Talkie app. The pairing code lasts %d seconds."
+          % security.PAIR_SECONDS, flush=True)
+    if sys.stdin.isatty():
+        termios.tcflush(sys.stdin, termios.TCIFLUSH)    # a key pressed during the download doesn't count
+    try:
+        input("When you see the app's pairing screen, press Enter here to get the code. ")
+    except EOFError:
+        raise SystemExit("\nEverything is set up, but nobody was there to press Enter. To pair, run this in a terminal, "
+                         "from the folder of your clone:\n  uv run --project gateway walkie-gateway serve --pair") from None
+    return main(["serve", "--pair", "--port", str(args.port), "--state", args.state, "--models", args.models,
+                 *(["--bind", args.bind] if args.bind else [])])
+
+
+def _setup_logins(given):
+    """The logins to install into, after saying which. Only a first setup picks one by itself: after that, the
+    logins that may connect are the owner's choice, so a login they left out or removed isn't added unasked."""
+    installed = list(_deny_lists(_read_config(security.connect_config_path()).get("logins")))
+    current = _path(os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude")
+    named = [_login_dir(login) for login in given]
+    if not named and installed:
+        print("Claude Code logins already set up: %s." % ", ".join(installed), flush=True)
+        if current not in installed:
+            print("The login at %s isn't one of them. To add it, run this again with --login '%s'." % (current, current), flush=True)
+    elif not named:
+        named = [_login_dir(current, "Start Claude Code once with this login, or name another one with --login.")]
+        print("Claude Code login: %s, %s. For another one, press Ctrl+C and run this again with --login FOLDER."
+              % (current, "from CLAUDE_CONFIG_DIR" if os.environ.get("CLAUDE_CONFIG_DIR") else "the default"), flush=True)
+    else:
+        print("Claude Code login: %s." % ", ".join(named), flush=True)
+    return named
 
 
 def install(logins, deny, deny_on, remove_logins=(), allow=(), allow_on=(), name_login=()):
@@ -542,6 +607,15 @@ def main(argv=None):
                           "(default: %s)" % ",".join("%.2f" % t for t in SPEAKER_THRESHOLDS))
     run.add_argument("--check", action="store_true",
                      help="say what would stop the gateway from starting with these options, and exit")
+    first = commands.add_parser("setup", help="set everything up and pair: download the speech models, install the mod, "
+                                              "and start the gateway with a pairing code")
+    first.add_argument("--login", action="append", default=[],
+                       help="a Claude Code login folder to install into; repeatable. Without it, a first setup uses "
+                            "CLAUDE_CONFIG_DIR or ~/.claude, and a later one keeps the logins already set up")
+    first.add_argument("--bind", help="as for serve")
+    first.add_argument("--port", type=int, default=DEFAULT_PORT, help="as for serve")
+    first.add_argument("--state", default=security.default_state_dir(), help="as for serve")
+    first.add_argument("--models", default=default_models_dir(), help="as for serve")
     fresh = commands.add_parser("update", help="build and sign the app, offer it to the phone, refresh the mod, and "
                                                "restart the gateway on this checkout's code once no call is on")
     fresh.add_argument("--state", default=security.default_state_dir(), help="the gateway's private folder")
@@ -576,6 +650,15 @@ def main(argv=None):
     if args.command == "revoke":
         revoke(args.state)
         return 0
+    if args.command == "setup":
+        try:
+            return set_up(args)
+        except security.SecurityError as e:
+            print(e, file=sys.stderr)
+            return 1
+        except KeyboardInterrupt:
+            print("\nStopped. Run this again to carry on from there.", file=sys.stderr)
+            return 1
     if args.command == "install":
         install(args.login, args.deny, args.deny_on, args.remove_login, args.allow, args.allow_on, args.name_login)
         return 0
