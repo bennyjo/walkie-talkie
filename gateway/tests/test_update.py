@@ -12,6 +12,7 @@ import sys
 import tempfile
 import threading
 import time
+import tomllib
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
@@ -60,6 +61,18 @@ class VersionTest(unittest.TestCase):
             os.chmod(os.path.join(folder, "date"), 0o755)
             with mock.patch.dict(os.environ, {"PATH": folder + ":" + os.environ["PATH"]}):
                 self.assertEqual(self.version()[0], first + 1)
+
+    def test_every_place_that_says_the_version_agrees(self):
+        root = os.path.join(ANDROID, "..")
+        with open(os.path.join(root, "gateway", "pyproject.toml"), "rb") as f:
+            version = tomllib.load(f)["project"]["version"]     # the place to change it
+        self.assertRegex(version, r"^\d+\.\d+\.\d+$")
+        with open(os.path.join(root, "gateway", "uv.lock"), "rb") as f:
+            locked = {package["name"]: package["version"] for package in tomllib.load(f)["package"]}
+        with open(os.path.join(root, "mod", "walk-voice", ".claude-plugin", "plugin.json")) as f:
+            plugin = json.load(f)["version"]
+        self.assertEqual((locked["walkie-gateway"], plugin), (version, version))
+        self.assertEqual(self.version()[1].split("-")[0], version)
 
     def test_the_manifest_leaves_the_version_to_the_build(self):
         with open(os.path.join(ANDROID, "AndroidManifest.xml")) as f:

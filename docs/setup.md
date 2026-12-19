@@ -4,29 +4,42 @@ The [README](../README.md#quick-start) has the short version. This page has ever
 
 ## What you need
 
-- A Mac on Apple silicon with [uv](https://docs.astral.sh/uv/). The speech models take about 1 GB, and downloading them needs about 2 GB free. uv provides Python if the Mac has no suitable version.
+- A Mac on Apple silicon with [uv](https://docs.astral.sh/uv/). The speech models take about 1 GB, and downloading them needs about 1.5 GB free. uv provides Python if the Mac has no suitable version.
 - [Tailscale](https://tailscale.com/) connected on the Mac and the phone. A VPN that blocks Tailscale has to be off.
 - Claude Code 2.1.318 or later. The mods API can still change between Claude Code releases.
 - An Android phone on Android 13 or later, with a fingerprint set up. For the best sound, a USB audio input such as a wireless collar mic's USB receiver, and Bluetooth earbuds. Without them, the app can use Bluetooth headphones' own mic, or the phone's mic and speaker: see [Choose a mic](usage.md#choose-a-mic).
 
-## On the Mac
+## Set up with one command
 
 Run the commands on this page from the root of your clone of this repository.
 
 ```sh
-gateway/fetch-models.sh
-uv run --project gateway walkie-gateway serve --pair
+uv run --project gateway walkie-gateway setup
 ```
 
-The first command downloads the models and checks their checksums. The second listens on the Mac's Tailscale address and prints that address and an 8-digit pairing code. The code works once and lasts two minutes.
+It checks that Tailscale is connected and that no gateway is running, and then runs three steps, which you can also run one by one:
 
-The gateway keeps the Mac awake while it runs, and it stops with Ctrl+C. After pairing, start it without `--pair`.
+1. `gateway/fetch-models.sh` downloads the speech models and checks their checksums.
+1. `walkie-gateway install` puts the mod into a Claude Code login: see [Install the mod](#install-the-mod).
+1. `walkie-gateway serve --pair` starts the gateway in pairing mode, once you press Enter.
+
+**Which login.** The first time, it's the folder that `CLAUDE_CONFIG_DIR` points at, or `~/.claude` when it isn't set. The command prints it before it downloads or changes anything. To choose another, add `--login ~/.claude-personal`. If Firstmate runs on another login, name that one. Once a login is set up, later runs keep the logins you have and add another only when you name it.
+
+**Running it again is safe.** A complete download isn't repeated, and an interrupted one carries on where it stopped. Deny lists, login names, and the current pairing stay. A paired phone keeps working until another one pairs.
+
+**The pairing code** works once and lasts two minutes, so the command waits until you press Enter. For a new code, press Ctrl+C and run the command again, or run `uv run --project gateway walkie-gateway serve --pair`.
+
+The gateway listens on the Mac's Tailscale address. It keeps the Mac awake while it runs, and it stops with Ctrl+C. After pairing, start it with:
+
+```sh
+uv run --project gateway walkie-gateway serve
+```
 
 To have the gateway check that messages sound like you, [enroll your voice](usage.md#listen-only-to-your-voice).
 
 ## On the phone
 
-1. Install the APK. Build it with `android/build.sh`, which puts it at `android/out/walkie-talkie.apk`.
+1. Install the app: [download it](#download-the-app), or [build it yourself](#build-the-app-yourself).
 1. In **Settings > Apps > Walkie Talkie > App battery usage**, choose **Unrestricted**.
 1. Open **Walkie Talkie**, enter the Mac's Tailscale address and the pairing code, and tap **Pair**. The phone makes a key in its secure hardware and gives the Mac the public half. The key signs only after a fingerprint.
 
@@ -34,9 +47,49 @@ A pairing lasts 30 days. Then the app asks you to pair again, with a new code fr
 
 To pair a paired phone again, tap **Pair again**. The current pairing keeps working until the new one succeeds. To leave the form without pairing, tap **Cancel** or go back. Once you tap **Pair**, you can't cancel until that attempt ends.
 
+### Download the app
+
+On the phone, open the [latest release](https://github.com/bennyjo/walkie-talkie/releases/latest), download `walkie-talkie.apk`, and open it. Android asks you to allow your browser to install unknown apps. You can turn that off again afterwards, under **Settings > Apps > Special app access > Install unknown apps**.
+
+To check the file first, download it and `walkie-talkie.apk.sha256` to the same folder on the Mac, and install it with `adb`:
+
+```sh
+shasum -a 256 -c walkie-talkie.apk.sha256
+adb install walkie-talkie.apk
+```
+
+**What you're trusting.** A released app is built and signed by this project's author, on the author's own Mac. The checksum shows that your copy is the one on the release page. It doesn't show that the app matches this source code. If you don't want to take the author's word for that, build the app yourself.
+
+A downloaded app updates when you download the next release. It can't use [**Update ready**](usage.md#update-the-app), because that needs the key that signed the app, and the author's key isn't published.
+
+### Build the app yourself
+
+```sh
+android/build.sh
+adb install android/out/walkie-talkie.apk
+```
+
+The build needs no Gradle. The first one downloads a JDK and Android's build tools into `android/.toolchain/`, about 570 MB, and checks their checksums. The app is signed with your own key, which the build makes the first time. Keep that key: see [If you build the app yourself](#if-you-build-the-app-yourself).
+
+An app signed with your key can't install over a downloaded one, or the other way round. To change from one to the other, uninstall the app first, and then pair again.
+
 ## Update to a new version
 
-After the first install, one command on the Mac updates everything. Pull the new version into your checkout, then run this from its root:
+### If you downloaded the app
+
+When no call is on, stop the gateway with Ctrl+C. Then run this from the root of your clone:
+
+```sh
+git pull
+uv run --project gateway walkie-gateway install
+uv run --project gateway walkie-gateway serve
+```
+
+`install` with no `--login` refreshes the mod in the logins you already have. Type `/reload-plugins` once in sessions that were running. On the phone, download the new `walkie-talkie.apk` from the [latest release](https://github.com/bennyjo/walkie-talkie/releases/latest), and install it over the old one. The pairing and your settings stay.
+
+### If you build the app yourself
+
+After the first install, one command on the Mac updates everything, and the phone takes the new app with one tap. Pull the new version into your checkout, then run this from its root:
 
 ```sh
 WALKIE_KEYSTORE=/path/to/your/key.jks uv run --project gateway walkie-gateway update

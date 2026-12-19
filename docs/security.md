@@ -51,6 +51,8 @@ Android then checks the signature itself. Nothing is offered, sent, or installed
 - **By default, your fingerprint guards each install.** It unlocks the phone's hardware key to sign that one file's checksum, and the app doesn't fetch the file before that. So nothing changes on your phone unless you approve it. Only approve an update you started.
 - **Automatic updates removes that guard.** It's off until you turn it on, which takes your fingerprint. On, whatever the Mac offers is installed the next time you open the app with no call on, after the same checks and with no fingerprint.
 
+**An app you downloaded** is signed with the author's key, so your Mac can't update it, and the app fetches updates from nowhere else. You install each release yourself. Doing that trusts the author's build: the published checksum shows that your copy is the one on the release page, not that it matches the source. [Building it yourself](setup.md#build-the-app-yourself) removes that trust.
+
 Keep the signing key and its password file outside the repository, readable only by you. The update command never makes a new key.
 
 The first version with this feature needs one last manual install, because the app before it can't fetch an update.
