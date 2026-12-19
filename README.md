@@ -44,7 +44,7 @@ Your words reach the session as a normal prompt, so the session works as it does
 
 ## What you need
 
-- A Mac on Apple silicon with [uv](https://docs.astral.sh/uv/). The speech models take about 1 GB, and downloading them needs about 2 GB free.
+- A Mac on Apple silicon with [uv](https://docs.astral.sh/uv/). The speech models take about 1 GB, and downloading them needs about 1.5 GB free.
 - [Tailscale](https://tailscale.com/) connected on the Mac and the phone. A VPN that blocks Tailscale has to be off.
 - Claude Code 2.1.318 or later.
 - An Android phone on Android 13 or later, with a fingerprint set up.
