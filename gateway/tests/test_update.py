@@ -7,6 +7,7 @@ import os
 import signal
 import stat
 import struct
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -77,6 +78,50 @@ class VersionTest(unittest.TestCase):
     def test_the_manifest_leaves_the_version_to_the_build(self):
         with open(os.path.join(ANDROID, "AndroidManifest.xml")) as f:
             self.assertNotIn("android:versionCode", f.read())
+
+
+TOOL = """#!/bin/sh
+echo "$(basename "$0") $*" >> "$TOOL_LOG"
+case "$(basename "$0") $1" in
+  "aapt2 link") touch "$3" ;;
+  "zipalign -f") touch "$6" ;;
+esac
+"""
+
+
+class KeystoreTest(unittest.TestCase):
+    """The real build.sh, with stand-ins for Android's tools."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = os.path.realpath(folder.name)
+        self.tools, self.log = os.path.join(self.root, "tools"), os.path.join(self.root, "log")
+        for path in ("android/src/main", "android/src/release", "gateway", "bin", "tools/bt/37", "tools/pf",
+                     "tools/jdk/21/Contents/Home/bin"):
+            os.makedirs(os.path.join(self.root, path))
+        for tool in ("bin/zip", "tools/bt/37/aapt2", "tools/bt/37/d8", "tools/bt/37/zipalign", "tools/bt/37/apksigner",
+                     "tools/jdk/21/Contents/Home/bin/javac", "tools/jdk/21/Contents/Home/bin/keytool"):
+            with open(os.path.join(self.root, tool), "w") as f:
+                f.write(TOOL)
+            os.chmod(os.path.join(self.root, tool), 0o755)
+        for name in ("tools/build-tools.zip", "tools/platform.zip", "tools/jdk.tgz", "tools/pf/android.jar",
+                     "release.jks", "release.jks.password"):
+            open(os.path.join(self.root, name), "w").close()
+        shutil.copy(os.path.join(ANDROID, "build.sh"), os.path.join(self.root, "android"))
+        shutil.copy(os.path.join(ANDROID, "..", "gateway", "pyproject.toml"), os.path.join(self.root, "gateway"))
+
+    def test_a_relative_key_path_means_the_folder_the_build_was_run_from(self):
+        env = {"PATH": os.path.join(self.root, "bin") + ":/usr/bin:/bin", "HOME": self.root, "TOOL_LOG": self.log,
+               "WALKIE_ANDROID_TOOLCHAIN": self.tools, "WALKIE_KEYSTORE": "release.jks"}
+        done = subprocess.run(["android/build.sh"], cwd=self.root, env=env, stdin=subprocess.DEVNULL, capture_output=True,
+                              text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        with open(self.log) as f:
+            ran = f.read()
+        self.assertIn("apksigner sign --ks %s --ks-pass file:%s.password " % ((os.path.join(self.root, "release.jks"),) * 2), ran)
+        self.assertNotIn("keytool", ran)    # it made no new key
+        self.assertFalse(os.path.exists(os.path.join(self.root, "android", "release.jks.password")))
 
 
 BUILD = """#!/bin/bash

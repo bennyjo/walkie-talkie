@@ -17,6 +17,8 @@
 # version. Without it, the key is made in android/.toolchain/ and goes when that folder goes.
 set -euo pipefail
 
+# A relative path means the folder this was run from, as everywhere else.
+case "${WALKIE_KEYSTORE:-/}" in /*) ;; *) WALKIE_KEYSTORE="$PWD/$WALKIE_KEYSTORE" ;; esac
 cd "$(dirname "$0")"
 VERSION_CODE=$(($(date +%s) - 1735689600))
 VERSION_NAME="$(sed -n 's/^version = "\(.*\)"$/\1/p' ../gateway/pyproject.toml)"
