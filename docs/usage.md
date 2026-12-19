@@ -60,7 +60,9 @@ While a reply plays or you speak, the phone lowers other audio, such as music, s
 
 ## Update the app
 
-After you run [the update command](setup.md#update-to-a-new-version) on the Mac, the app's home screen shows **Update ready** and the new version the next time it connects.
+If you downloaded the app, [install the next release](setup.md#if-you-downloaded-the-app) over it. The rest of this section is for an app you built and signed yourself.
+
+After you run [the update command](setup.md#if-you-build-the-app-yourself) on the Mac, the app's home screen shows **Update ready** and the new version the next time it connects.
 
 1. Tap **Update ready**. The first time, Android needs your permission for the app to install its own updates: tap **Open settings**, turn on **Allow from this source**, go back, and tap **Update ready** again.
 1. Touch the fingerprint sensor. The app fetches the new version from your Mac, checks it, and installs it. If Android asks whether to update, tap **Update**.
@@ -287,7 +289,12 @@ You can also ask by voice. Say something like "talk slower from now on" or "keep
 | Symptom | Likely cause and fix |
 | --- | --- |
 | `Can't listen on 100.x.y.z` | Tailscale is stopped on the Mac. Connect it |
+| `Tailscale isn't installed on this Mac` | [Install it](https://tailscale.com/download), sign in with the account your phone uses, and run the command again |
+| `Tailscale isn't connected on this Mac` | Open the Tailscale app, sign in with the account your phone uses, connect, and run the command again |
+| `Another program on this Mac already listens on ...` or `A gateway is already running` | A gateway is running in another terminal. Stop it there with Ctrl+C, then run the command again |
 | `Missing ... Run gateway/fetch-models.sh` | The speech models aren't downloaded yet |
+| `Checksum mismatch for ...` | The download was damaged, or the file changed at its source. Nothing from it was installed. Run the command again. If it goes on, [open an issue](https://github.com/bennyjo/walkie-talkie/issues) |
+| Pairing says "That didn't work. Check the address, and that the code is still valid" | The code ran out after two minutes, was used, or was mistyped three times. For a new one, press Ctrl+C on the Mac and run the same command again. If a fresh code fails too, check the address, and that Tailscale is connected on the phone |
 | The app says "Connecting to the Mac" | Check Tailscale on both ends, and that the gateway is running |
 | The app says "Can't reach your Mac" | Turn off any VPN that blocks Tailscale, check Tailscale on both ends, and check the Mac is awake |
 | The app says "Tailscale isn't connected on this phone" | The phone has no VPN network, so the app sends nothing. Connect Tailscale on the phone |
@@ -295,7 +302,7 @@ You can also ask by voice. Say something like "talk slower from now on" or "keep
 | The app says "the gateway isn't running" | Start it on the Mac |
 | The app says "Your Mac refused this phone" | The pairing was revoked, or the phone's address changed. Wait a minute, then tap **Pair again** if it still fails |
 | **Update ready** doesn't show | The app has that version or a newer one, the gateway hasn't restarted since the update command, or the app on the phone is from before updates came over the connection. Install that one by hand once |
-| "The update is signed with another key" | The app on the phone was signed with a different key. Run the update again with `WALKIE_KEYSTORE` set to that key |
+| "The update is signed with another key" | The app on the phone was signed with a different key. Run the update again with `WALKIE_KEYSTORE` set to that key. A downloaded app is signed with the author's key, so [install the next release](setup.md#if-you-downloaded-the-app) instead |
 | No sessions in the app | No session has the mod running. Type `/reload-plugins` in a session that started before the install. If it says `0 plugins`, run the install for that session's login. A session in a denied folder, on a login the install didn't name, or in an orchestrated worker never shows. `0 hooks` in that line is normal |
 | The fingerprint prompt says the key has gone | A fingerprint was added to the phone, or the pairing is over 30 days old. Tap **Pair again** |
 | The app says "The key won't sign" or "The fingerprint didn't unlock the key", then an error | The phone's key store refused the key. The error after the message names the exception and its causes. The full trace is in `adb logcat -s walkie` |
