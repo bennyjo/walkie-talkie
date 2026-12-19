@@ -159,7 +159,7 @@ class SetupTest(unittest.TestCase):
             code, out = self.set_up()
         self.assertEqual(code, 1)
         self.assertNotIn("serve", [step[0] for step in self.steps])
-        self.assertIn("walkie-gateway serve --pair", out)
+        self.assertIn("uv run --project gateway walkie-gateway serve --pair", out)
 
 
 class TailscaleTest(unittest.TestCase):

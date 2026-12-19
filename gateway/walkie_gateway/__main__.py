@@ -166,8 +166,8 @@ async def serve(args, options):
 
     print("Listening for the phone on %s, port %d." % (host, port), flush=True)
     if pairing:
-        print("Pairing code: %s. In the app, enter this Mac's address and the code within %d seconds."
-              % (pairing.code, security.PAIR_SECONDS), flush=True)
+        print("Pairing code: %s. In the app, enter the address %s and the code within %d seconds."
+              % (pairing.code, host, security.PAIR_SECONDS), flush=True)
         print("If the code runs out, press Ctrl+C and run the same command again for a new one.", flush=True)
     elif not store.paired:
         print("No phone is paired yet. Restart with --pair to pair one.", flush=True)
@@ -259,8 +259,8 @@ def set_up(args):
     try:
         input("When you see the app's pairing screen, press Enter here to get the code. ")
     except EOFError:
-        raise SystemExit("\nEverything is set up, but nobody was there to press Enter. To pair, run "
-                         "walkie-gateway serve --pair.") from None
+        raise SystemExit("\nEverything is set up, but nobody was there to press Enter. To pair, run this in a terminal, "
+                         "from the folder of your clone:\n  uv run --project gateway walkie-gateway serve --pair") from None
     return main(["serve", "--pair", "--port", str(args.port), "--state", args.state, "--models", args.models,
                  *(["--bind", args.bind] if args.bind else [])])
 
