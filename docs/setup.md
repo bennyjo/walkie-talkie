@@ -41,7 +41,7 @@ To have the gateway check that messages sound like you, [enroll your voice](usag
 
 1. Install the app: [download it](#download-the-app), or [build it yourself](#build-the-app-yourself).
 1. In **Settings > Apps > Walkie Talkie > App battery usage**, choose **Unrestricted**.
-1. Open **Walkie Talkie**, enter the Mac's Tailscale address and the pairing code, and tap **Pair**. The phone makes a key in its secure hardware and gives the Mac the public half. The key signs only after a fingerprint.
+1. Open **Walkie Talkie**, enter the Mac's Tailscale address and the pairing code, and tap **Pair**. The phone makes a key in its secure hardware and gives the Mac the public half. The key signs only after a fingerprint, or a face on a phone whose face unlock Android rates as strong.
 
 A pairing lasts 30 days. Then the app asks you to pair again, with a new code from `walkie-gateway serve --pair`. Adding a fingerprint to the phone also ends the pairing, because it destroys the key.
 
