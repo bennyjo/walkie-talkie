@@ -67,7 +67,7 @@ If you turn on [saving your calls](usage.md#save-your-calls), the gateway writes
 - **You delete them.** Nothing deletes a saved call for you. Revoking the phone and turning saving off both leave the saved calls where they are.
 - **They stay on the Mac.** The gateway uploads them nowhere, and never sends them to the phone or a session. They're in its private folder, in folders with mode 0700 and files with mode 0600.
 - **Only a command at the Mac turns it on.** The gateway has no spoken words, app message, or session message that changes the setting, and the command that turns it on refuses to run outside a terminal. That keeps a session from turning it on by accident. It isn't a lock: the setting is a file in the private folder, so a process running as you can still make it.
-- **You hear it.** A notice near the start of every saved call says so, and another says if saving stops early. People around you don't hear it.
+- **You hear it.** A notice near the start of every saved call says so, and another says if saving stops early. People around you may not hear it.
 - **Pausing stops the mic's track.** Nothing heard while you're paused is saved. Listening pauses only once the gateway has understood "pause", about two seconds after you say it, so wait for "Paused." before you say anything private. Replies that play while you're paused are saved.
 
 ## What spoken words can do

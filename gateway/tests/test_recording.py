@@ -498,7 +498,10 @@ class SavedCallTest(unittest.IsolatedAsyncioTestCase):
         recording.turn(self.state, True)
         self.call()
         recorder = self.conversation.recorder
-        self.conversation._take_grant({"session": "8"})
+        self.conversation.phone_message({"t": "switch", "id": "8"})
+        nonce = [c for c in self.phone.controls if c["t"] == "confirm"][-1]["nonce"]
+        self.conversation.phone_message({"t": "confirmed", "nonce": nonce, "sig": "good"})
+        self.assertEqual(self.conversation.chosen, "8")
         self.assertIs(self.conversation.recorder, recorder)
 
     async def test_the_replies_track_holds_what_played_and_nothing_a_hold_and_a_tap_took_back(self):
@@ -574,7 +577,7 @@ class SavedCallTest(unittest.IsolatedAsyncioTestCase):
         recording.turn(self.state, True)
         with mock.patch.object(module, "SAVE_SECONDS", 0.05):
             self.call()
-            await self.by_then(self.calls)
+            await self.by_then(lambda: self.conversation.recorder.files.frames)  # the files are there, and hold something
             with mock.patch.object(os, "pwrite", side_effect=OSError(errno.EIO, "Input/output error")), \
                     self.assertLogs("walkie.conversation", "WARNING") as logs:
                 await self.by_then(lambda: self.conversation.recorder is None)
