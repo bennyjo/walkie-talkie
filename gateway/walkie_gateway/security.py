@@ -7,9 +7,11 @@
 - Every frame after that proof is encrypted and authenticated by the app and the gateway
   themselves, under a key made for that one connection from the token and both sides' login
   nonces. Tailscale is a second layer, not the only one.
-- Pairing takes a short-lived code, read off the Mac's screen and typed into the phone. The phone
-  also hands over the public half of a key it made in its own secure hardware, which signs only
-  after a fingerprint. A pairing lasts PAIRING_DAYS.
+- Pairing takes a short-lived code, read off the Mac's screen and typed into the phone, and never
+  sent. Both sides prove they know it, and the token crosses encrypted under a key made from it, so
+  pairing trusts nothing in between, Tailscale included. The phone also hands over the public half
+  of a key it made in its own secure hardware, which signs only after a fingerprint, or a face where
+  Android rates the phone's face unlock as strong. A pairing lasts PAIRING_DAYS.
 - The token lets the phone see the list of sessions, and nothing else. Talking to a session takes a
   fingerprint at every Start: the phone signs that choice, and both the gateway and the session's
   mod check the signature against the phone's public key.
@@ -25,6 +27,7 @@ import os
 import secrets
 import shutil
 import stat
+import string
 import struct
 import subprocess
 import time
@@ -38,6 +41,7 @@ TAILNET = ipaddress.ip_network("100.64.0.0/10")
 TAILSCALE_APP = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
 PAIR_SECONDS = 120
 PAIR_TRIES = 3
+PAIR_LETTERS = 16       # of 26, so about 75 bits: whoever records a pairing can't find its code by trying them all
 FAILURE_LIMIT = 5       # failed logins in FAILURE_WINDOW close the door for FAILURE_LOCKOUT
 FAILURE_WINDOW = 60
 FAILURE_LOCKOUT = 60
@@ -141,6 +145,16 @@ def frame_key(token, server_nonce, client_nonce):
 
 def new_nonce():
     return secrets.token_hex(16)
+
+
+def pair_secret(code):
+    """The key that a pairing code stands for, used in the token's place until the phone has a token."""
+    return hashlib.sha256(("walkie-pair|" + code).encode()).hexdigest()
+
+
+def pair_mac(secret, server_nonce, client_nonce, key):
+    """The phone's proof that it knows the code, over both nonces and its public key, so nobody can swap the key."""
+    return _mac(secret, "pair", server_nonce, client_nonce + "|" + key)
 
 
 PHONE_TO_GATEWAY, GATEWAY_TO_PHONE = 1, 2
@@ -277,25 +291,37 @@ class PhoneStore:
 
 
 class PairingWindow:
-    """One short-lived code. It closes on success, on expiry, or after a few wrong tries."""
+    """One short-lived code. It closes on success, on expiry, or after a few wrong tries.
+
+    The code is letters only, because an app from before this exchange takes only digits, and it sends what's
+    typed into it. So no code can end up on the wire through an old app.
+    """
 
     def __init__(self, clock=time.monotonic):
         self.clock = clock
-        self.code = "%08d" % secrets.randbelow(10 ** 8)
+        self.code = "".join(secrets.choice(string.ascii_uppercase) for _ in range(PAIR_LETTERS))
         self.closes = clock() + PAIR_SECONDS
         self.tries = 0
 
     def open(self):
         return self.code is not None and self.clock() < self.closes and self.tries < PAIR_TRIES
 
-    def attempt(self, code):
+    def shown(self):
+        """The code as the Mac's screen has it, in fours. The app ignores the dashes."""
+        return "-".join(self.code[i:i + 4] for i in range(0, len(self.code), 4))
+
+    def attempt(self, server_nonce, client_nonce, key, mac):
+        """The code's secret, if mac proves that whoever sent key knows the code, or None. Counts every try."""
         if not self.open():
-            return False
+            return None
         self.tries += 1
-        if isinstance(code, str) and hmac.compare_digest(code.encode(), self.code.encode()):
-            self.code = None
-            return True
-        return False
+        if not isinstance(client_nonce, str) or len(client_nonce) != 32 or not isinstance(mac, str):
+            return None
+        secret = pair_secret(self.code)
+        if not hmac.compare_digest(mac.encode(), pair_mac(secret, server_nonce, client_nonce, key).encode()):
+            return None
+        self.code = None
+        return secret
 
 
 class FailureLimiter:

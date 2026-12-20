@@ -19,8 +19,20 @@ walkie-gateway = "walkie_gateway.__main__:main"
 walkie-front-desk = "walkie_gateway.front_desk:main"
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
+
+# What hatchling needs, and editables, which it adds to build an editable install as uv does. Pinned
+# as well, because uv.lock doesn't cover build tools.
+[tool.uv]
+build-constraint-dependencies = [
+    "editables==0.6",
+    "packaging==26.4",
+    "pathspec==1.1.1",
+    "pluggy==1.7.0",
+    "tomlkit==0.15.3",
+    "trove-classifiers==2026.9.21.13",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["walkie_gateway"]

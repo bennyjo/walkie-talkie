@@ -168,7 +168,8 @@ async def serve(args, options):
     print("Listening for the phone on %s, port %d." % (host, port), flush=True)
     if pairing:
         print("Pairing code: %s. In the app, enter the address %s and the code within %d seconds."
-              % (pairing.code, host, security.PAIR_SECONDS), flush=True)
+              % (pairing.shown(), host, security.PAIR_SECONDS), flush=True)
+        print("If the app asks for 8 digits, it's too old to pair. Install the current version first.", flush=True)
         print("If the code runs out, press Ctrl+C and run the same command again for a new one.", flush=True)
     elif not store.paired:
         print("No phone is paired yet. Restart with --pair to pair one.", flush=True)

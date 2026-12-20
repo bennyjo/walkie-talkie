@@ -27,6 +27,7 @@ import logging
 import os
 import socket
 import time
+import unicodedata
 
 from .text import compact
 
@@ -37,6 +38,15 @@ SESSION_STALE = 35      # seconds with no poll before a session counts as gone
 MAX_BODY = 1 << 20
 MAX_LOGIN = 40          # characters of a login's name the phone shows
 MAX_LABEL = 60          # characters of a folder's own label the phone shows
+MAX_TITLE = 60          # characters of a session's title, which a notice says after the notice tone
+
+
+def plain_title(text):
+    """A folder's name or label, cut short, with only letters of any language, digits, spaces, dots, dashes, and
+    underscores. Whoever made the folder chose its name, and it's spoken among the gateway's own words."""
+    text = " ".join(unicodedata.normalize("NFC", text).split())    # macOS can store é as two characters
+    kept = "".join(c for c in text if c in " ._-" or unicodedata.category(c)[0] in "LM" or c.isdecimal())
+    return " ".join(kept.split())[:MAX_TITLE].strip()
 
 
 class Session:
@@ -59,7 +69,8 @@ class Session:
     @property
     def title(self):
         """Which session it is, within its login: the folder's own label, or else the folder's name."""
-        return self.label or os.path.basename(self.cwd.rstrip("/")) or self.cwd
+        return (plain_title(self.label) or plain_title(os.path.basename(self.cwd.rstrip("/")))
+                or ("unnamed folder" if self.cwd else ""))
 
     @property
     def name(self):

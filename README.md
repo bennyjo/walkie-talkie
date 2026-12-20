@@ -12,13 +12,13 @@ Your voice gets the same power as your keyboard in a live Claude Code session.
 
 - This code. One author wrote it, and nobody has audited it.
 - The app, if you download it. The author builds and signs it.
-- Your Tailscale network. Pairing relies on it: whoever controls it while you pair can get in without your fingerprint from then on.
+- Your Tailscale network. Whoever controls it can see when and how much you talk, and block calls and pairing.
 - Your Mac. Any program running as you, including a Claude Code session, can listen to a call, speak in it, or let itself in.
 - Your phone's fingerprint, or its face unlock where Android rates that as strong.
 
 **Don't use it if:**
 
-- someone else manages your Tailscale network or your Mac
+- someone else manages your Mac
 - a stranger's spoken words could do harm in the session
 - you can't keep the phone with you during a call
 
@@ -118,7 +118,7 @@ To change how fast the voice talks, how long it pauses between sentences and sec
 
 A live session can do anything you can do at its keyboard, so getting into one should be as hard as getting into your bank account. When in doubt, Walkie Talkie does what a banking app does.
 
-**Getting in.** If you paired on a Tailscale network that you alone control, anyone trying to start a call with a session from outside the Mac needs all of these at once: a device on your tailnet, at the paired phone's address, holding the paired app's secret token, and your fingerprint on that phone's hardware key, for that session, at the start of that call.
+**Getting in.** Anyone trying to start a call with a session from outside the Mac needs all of these at once: a device on your tailnet, at the paired phone's address, holding the paired app's secret token, and your fingerprint on that phone's hardware key, for that session, at the start of that call.
 
 - **A fingerprint at every call and every switch.** On a phone whose face unlock Android rates as strong, a face counts as well. It unlocks a key in the phone's secure hardware for one signature. The gateway and the session both check it before the session takes a spoken prompt.
 - **Private network only.** The gateway listens only on the Mac's Tailscale address, and accepts only the one paired phone. No port faces the internet. The app dials the Mac only through the VPN that is active on the phone, so with no VPN on, it sends nothing.
@@ -135,7 +135,7 @@ A live session can do anything you can do at its keyboard, so getting into one s
 - **The mic can't tell who's speaking.** It's live, with no wake word. Anyone close enough can become a prompt. You can [enroll your voice](docs/usage.md#listen-only-to-your-voice) so the gateway drops messages that don't sound like you, but it only logs scores until you turn on enforcing, and even then it's a filter, not a lock: it doesn't stop a recording of your voice, or a voice close to yours. Say "pause", or stop the app, when you talk to someone else.
 - **A phone taken during a call** can talk to that one session only while your Bluetooth headphones stay connected. The call ends at once when they disconnect, including when their battery runs out. A thief who stays within radio range of your headphones can keep talking until you say "hang up", for up to four hours. A call with no Bluetooth headphones connected, whatever the mic, has no headphones to lose, so it carries on in a thief's hands until 30 minutes pass with nothing said. With **Speaker replies** on, they also hear the replies. It can't start another call or switch sessions.
 - **A spoken yes is not a lock.** Only the fingerprint confirmation at a front desk is, and the session that receives it still acts by reading a note.
-- **A compromised Tailscale account** could put a device between the phone and the Mac. It could see that a call is on, and how much is said, and cut it, but once you've paired, it couldn't read a call, add to it, or start one without the token and your fingerprint. Pairing is the exception: a device in between while you pair can keep the token and give the gateway its own key, and from then on it can start calls with no fingerprint. Pair only on a network you alone control, and use two-factor sign-in for Tailscale.
+- **A compromised Tailscale account** could put a device between the phone and the Mac. It could see that a call is on, and how much is said, and cut it, but it couldn't read a call, add to it, or start one without the token and your fingerprint. Use two-factor sign-in for Tailscale.
 - **Programs running as you on the Mac,** including any Claude Code session that can run commands, can reach the gateway's private folder. They can relabel a session, speak in Claude's voice, or grant themselves a session. Such a program can already type into your terminals. That includes a session that can run commands and has read a hostile web page.
 
 **If you lose your phone,** remove it in the [Tailscale admin console](https://login.tailscale.com/admin/machines) from any browser. That cuts it off at once, wherever you are. Then run this on the Mac, from the `walkie-talkie` folder you cloned:

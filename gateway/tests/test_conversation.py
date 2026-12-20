@@ -182,7 +182,7 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
     def relay(self, note, text):
         self.event(kind="relay", note=note, text=text)
 
-    async def play_readback(self, text="Say yes to merge the release branch."):
+    async def play_readback(self, text="Should I merge the release branch?"):
         self.session.front_desk = True
         self.choose()
         self.relay("note-1", text)
@@ -242,9 +242,9 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
     async def test_a_reply_with_anything_left_out_cannot_take_a_yes(self):
         self.session.front_desk = True
         self.choose()
-        for text in ("Delete these: ```rm -rf prod``` Say yes to confirm.",
-                     "Delete /var/data/prod and ~/backup. Say yes to confirm.",
-                     "Delete `prod`. Say yes to confirm."):
+        for text in ("Delete these: ```rm -rf prod``` Confirm?",
+                     "Delete /var/data/prod and ~/backup. Confirm?",
+                     "Delete `prod`. Confirm?"):
             with self.subTest(text=text):
                 self.relay("note-1", text)
                 await self.settle(0.5)
@@ -253,6 +253,23 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
                 await self.settle()
                 self.assertEqual(len(self.session.orders), 0)
                 self.assertIn(NOTHING_TO_CONFIRM, self.phone.said())
+
+    async def test_a_reply_that_says_yes_cannot_take_one_because_its_echo_could_be_it(self):
+        self.session.front_desk = True
+        self.choose()
+        for text in ("Yes. Should I delete the release?", "Say yes to delete the release.", "Delete it? YES or no?",
+                     "Say 'yes' to delete the release.", "'Yes' deletes it. Shall I?"):
+            with self.subTest(text=text):
+                self.relay("note-1", text)
+                await self.by_then(lambda: text in " ".join(self.phone.said()))
+                await self.settle(0.5)
+                self.assertIsNone(self.conversation.readback)
+                self.yes()
+                self.assertEqual(len(self.session.orders), 0)
+                self.assertFalse([c for c in self.phone.controls if c["t"] == "confirm" and c["nonce"]])
+        self.relay("note-2", "Delete the release from yesterday?")  # a word that only holds it is fine
+        await self.by_then(lambda: self.conversation.readback)
+        self.assertEqual(self.conversation.readback.note, "note-2")
 
     async def test_a_question_is_not_a_yes(self):
         await self.play_readback()
@@ -316,14 +333,14 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_relayed_reply_is_spoken_word_for_word_with_no_turn(self):
         await self.play_readback()
-        self.assertEqual(self.phone.said(), ["Say yes to merge the release branch."])
+        self.assertEqual(self.phone.said(), ["Should I merge the release branch?"])
         self.assertEqual(len(self.session.orders), 0)
 
     async def test_a_yes_after_the_read_back_goes_to_the_mod_with_the_words_heard(self):
         await self.play_readback()
         self.yes()
         order = self.order()
-        self.assertEqual(order["confirm"], {"note": "note-1", "spoken": "Say yes to merge the release branch."})
+        self.assertEqual(order["confirm"], {"note": "note-1", "spoken": "Should I merge the release branch?"})
         self.assertEqual(self.tones(), [])
         self.event(kind="order", id=order["id"], ok=True)
         await self.past_the_gap()
@@ -369,7 +386,7 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
     async def test_a_yes_while_the_read_back_is_still_queued_answers_nothing(self):
         self.session.front_desk = True
         self.choose()
-        self.relay("note-1", "Say yes to merge the release branch.")
+        self.relay("note-1", "Should I merge the release branch?")
         self.yes()
         self.assertEqual(len(self.session.orders), 0)
 
@@ -385,7 +402,7 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
     async def test_a_tap_during_the_read_back_leaves_nothing_to_say_yes_to(self):
         self.session.front_desk = True
         self.choose()
-        self.relay("note-1", "Say yes to merge the release branch.")
+        self.relay("note-1", "Should I merge the release branch?")
         self.conversation.phone_message({"t": "tap", "gen": 0})
         await self.settle()
         self.assertIsNone(self.conversation.readback)
@@ -443,7 +460,7 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_relay_from_a_session_not_chosen_is_not_spoken(self):
         self.session.front_desk = True
-        self.relay("note-1", "Say yes to merge the release branch.")
+        self.relay("note-1", "Should I merge the release branch?")
         await self.settle()
         self.assertEqual(self.phone.said(), [])
 
@@ -475,7 +492,7 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
             await self.settle()
             self.assertEqual(self.phone.said(), ["The build passed."])
             self.conversation.phone_message({"t": "tap", "gen": 0})
-        self.relay("note-3", "Say yes to merge the release branch.")
+        self.relay("note-3", "Should I merge the release branch?")
         self.finish_turn("um")
         await self.settle()
         self.assertEqual(self.phone.said(), ["The build passed."])
@@ -483,7 +500,7 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         await self.settle()
         self.assertEqual(self.phone.said(), ["The build passed."])
         self.answer(self.order_for("submit"), "Two workers are running.")
-        expected = ["The build passed.", "Two workers are running.", "The deploy failed.", "Say yes to merge the release branch."]
+        expected = ["The build passed.", "Two workers are running.", "The deploy failed.", "Should I merge the release branch?"]
         await self.by_then(lambda: self.conversation.readback is not None)  # once the read-back's words have gone out
         self.assertEqual(self.phone.said(), expected)
         self.assertEqual(self.conversation.readback.note, "note-3")
@@ -524,10 +541,10 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.session.front_desk = True
         self.choose()
         self.conversation.phone_message({"t": "tap", "gen": 0})
-        self.relay("note-1", "Say yes to merge the release branch.")
+        self.relay("note-1", "Should I merge the release branch?")
         self.yes()
         await self.past_the_gap()
-        self.assertEqual(self.phone.said(), [NOTHING_TO_CONFIRM, "Say yes to merge the release branch."])
+        self.assertEqual(self.phone.said(), [NOTHING_TO_CONFIRM, "Should I merge the release branch?"])
         self.session.orders.clear()
         await self.settle(module.OUTPUT_DELAY_SECONDS)
         self.yes()
@@ -570,7 +587,7 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
     async def test_a_newer_reply_that_cannot_take_a_yes_ends_the_wait_for_an_older_one(self):
         self.session.front_desk = True
         self.choose()
-        self.relay("note-1", "Say yes to merge the release branch.")
+        self.relay("note-1", "Should I merge the release branch?")
         self.relay("note-2", "`git push`")
         await self.past_the_gap()
         self.yes()
@@ -582,7 +599,7 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.session.front_desk = True
         self.choose()
         with mock.patch(__name__ + ".SPOKEN_SECONDS", 0.02):
-            self.relay("note-1", "Say yes to merge the release branch.")
+            self.relay("note-1", "Should I merge the release branch?")
             self.relay("note-2", "The build passed.")
             for _ in range(200):
                 await asyncio.sleep(0.005)
@@ -596,12 +613,12 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.choose()
         self.conversation.speech.unspeakable = ("Merge the release branch.",)
         with self.assertLogs("walkie.conversation", "ERROR"):
-            self.relay("note-1", "Merge the release branch. Say yes to confirm.")
+            self.relay("note-1", "Merge the release branch. Confirm?")
             await self.past_the_gap()
         self.assertEqual(self.phone.said(), [REPLY_NOT_SPOKEN])
         self.assertIsNone(self.conversation.readback)
         with self.assertLogs("walkie.conversation", "ERROR"):
-            self.relay("note-2", "Merge the release branch. Say yes to confirm.")
+            self.relay("note-2", "Merge the release branch. Confirm?")
             self.relay("note-3", "The build passed.")
             await self.past_the_gap()
         self.assertEqual(self.phone.said()[-1], "The build passed.")
@@ -614,10 +631,10 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.choose()
         self.conversation.speech.unspeakable = ("The deploy failed.",)
         with self.assertLogs("walkie.conversation", "ERROR"):
-            self.relay("note-1", "Say yes to merge the release branch.")
+            self.relay("note-1", "Should I merge the release branch?")
             self.relay("note-2", "The deploy failed.")
             await self.past_the_gap()
-        self.assertEqual(self.phone.said(), ["Say yes to merge the release branch.", REPLY_NOT_SPOKEN])
+        self.assertEqual(self.phone.said(), ["Should I merge the release branch?", REPLY_NOT_SPOKEN])
         self.assertIsNone(self.conversation.readback)
 
     # --- confirming in the app ----------------------------------------------------
@@ -628,7 +645,7 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         await self.settle()
         self.assertEqual(len(self.session.orders), 0)
         asked = [c for c in self.phone.controls if c["t"] == "confirm"][-1]
-        self.assertEqual(asked["text"], "Say yes to merge the release branch.")
+        self.assertEqual(asked["text"], "Should I merge the release branch?")
         self.assertEqual(self.phone.said()[-1], module.CONFIRM_IN_APP)
 
     async def test_the_fingerprint_signs_the_exact_words_heard(self):
@@ -636,7 +653,7 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.yes()
         nonce = [c for c in self.phone.controls if c["t"] == "confirm"][0]["nonce"]
         self.assertEqual(self.phone.last_signed,
-                         module.security.confirm_message(nonce, "Say yes to merge the release branch."))
+                         module.security.confirm_message(nonce, "Should I merge the release branch?"))
 
     async def test_a_bad_signature_confirms_nothing(self):
         await self.play_readback()
@@ -849,11 +866,11 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         work, personal = self.two_logins()
         work.front_desk = True
         self.finish_turn("Switch session.")
-        self.relay("note-1", "Say yes to merge the release branch.")
+        self.relay("note-1", "Should I merge the release branch?")
         await self.past_the_gap()
         self.assertEqual(self.asked_switch(), {"t": "confirm", "nonce": None})  # the newer question withdrew the switch
         self.finish_turn("Yes.")
-        self.assertEqual(self.asked_switch()["text"], "Say yes to merge the release branch.")
+        self.assertEqual(self.asked_switch()["text"], "Should I merge the release branch?")
         self.assertNotIn("switch", self.asked_switch())
         await self.by_then(lambda: module.CONFIRM_IN_APP in self.phone.said())
         self.assertNotIn(module.NOT_SWITCHED % "firstmate", self.phone.said())
@@ -1028,6 +1045,33 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.conversation.chosen)
         await self.settle()
         self.assertIn(module.IDLE_ENDED, self.phone.said())
+
+    async def test_the_gateways_own_limit_ends_a_run_the_phone_and_the_mod_left_on(self):
+        limit = 4 * 60 * 60     # where the phone and the mod stop a call
+        self.assertGreater(module.MAX_RUN_SECONDS, limit)
+        self.assertLessEqual(module.MAX_RUN_SECONDS, limit + 120)
+        self.conversation.phone_approved({"session": "7", "modNonce": "nonce-7", "nonce": "n", "run": "run-1", "sig": "s"})
+        started = self.conversation.run_started
+        self.conversation._take_grant({"session": "8", "modNonce": "nonce-8", "nonce": "n", "run": "run-1", "sig": "s"})
+        self.assertEqual(self.conversation.run_started, started)    # a switch is the same call
+        self.conversation.run_started -= limit + 30
+        self.conversation._check_run()
+        self.assertTrue(self.phone.approved, "never before the phone and the mod")
+        self.conversation.run_started -= module.MAX_RUN_SECONDS - limit
+        self.conversation.active_at = self.conversation.clock()     # and however much is being said
+        self.conversation._check_run()
+        self.assertFalse(self.phone.approved)
+        self.assertIsNone(self.conversation.chosen)
+        await self.settle()
+        self.assertIn(module.LIMIT_ENDED, self.phone.said())
+
+    async def test_a_new_call_gets_its_own_four_hours(self):
+        grant = {"session": "7", "modNonce": "nonce-7", "nonce": "n", "run": "run-1", "sig": "s"}
+        self.conversation.phone_approved(grant)
+        self.conversation.run_started -= module.MAX_RUN_SECONDS + 1
+        self.conversation.phone_approved(grant)
+        self.conversation._check_run()
+        self.assertTrue(self.phone.approved)
 
     async def test_hang_up_ends_the_run_and_never_reaches_the_session(self):
         self.choose()
@@ -1697,7 +1741,7 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.messages_end_quickly()
         self.choose()
         await self.hear(QUIET, 1.1)
-        self.relay("note-1", "Say yes to merge the release branch.")
+        self.relay("note-1", "Should I merge the release branch?")
         await self.hear(QUIET, 0.3)
         self.assertFalse(self.conversation.frames)
         self.assertLess(self.conversation.played_until, self.conversation.clock())

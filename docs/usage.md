@@ -54,7 +54,7 @@ When the call can't hear you, or you can't hear its replies, the phone says so. 
 | Hear "hasn't started that" | The session has your message, but hasn't started it after 10 seconds. A dialog may be open at the keyboard. It runs when the dialog closes, unless you tap or stop the app |
 | Hear "stopped at the keyboard" | Someone pressed Esc in that session, so it refuses spoken prompts. Say **type it** within 30 seconds to send that message through the session's own prompt box. Over the notice, a lone "type it" is too short to count, so say "yes, type that", or wait for the notice to end. Messages queued after it are dropped, and you hear that they were. This works only in herdr or tmux. In a plain terminal, you hear that it can't reach the terminal |
 | Hear "asking for a permission" | The session needs an answer. Approve or deny it in the Claude app on your phone. The turn waits for you, and a tap would stop it, so don't tap |
-| Hear the warning tone, then "Didn't catch your voice. Say it again." | The [speaker check](#listen-only-to-your-voice) refused the message, so it didn't reach the session. Say it again, with a little more if it was a single word |
+| Hear the warning tone, then "Didn't catch your voice. Say it again." | The [speaker check](#listen-only-to-your-voice) refused the message, so it didn't reach the session. Say it again, with a little more if it was a single word. To start listening again, say just "go" again: more words don't count while you're paused |
 
 While a reply plays or you speak, the phone lowers other audio, such as music, so you hear the voice over it. The audio comes back to full volume about two seconds after both stop.
 
@@ -115,7 +115,7 @@ The request in the app waits 2 minutes, then goes. If you tap **Not now**, the s
 
 ## Pause listening
 
-Pausing keeps a conversation with someone else out of the session. The mic stays on, so what's heard still reaches the Mac and is transcribed there to listen for the words that resume. None of it goes to the session, the log, or a [saved call](#save-your-calls). Anyone's voice can resume: a lone "go" from someone nearby counts, so listen for "Listening."
+Pausing keeps a conversation with someone else out of the session. The mic stays on, so what's heard still reaches the Mac and is transcribed there to listen for the words that resume. None of it goes to the session, the log, or a [saved call](#save-your-calls). Unless you turned on `--enforce-speaker`, anyone's voice can resume: a lone "go" from someone nearby counts, so listen for "Listening."
 
 If you don't hear "Paused." or "Listening.", the word was missed, so say it again. The transcriber can miss a word this short, or hear something else, and more often over a reply. If you say a second word before the first confirmation goes out, you hear only the second confirmation, so the last thing you hear is always the current state.
 
@@ -212,13 +212,13 @@ Enroll again to replace the voiceprint after a new collar mic, a long cold, or i
 
 | What you say | Checked |
 | --- | --- |
-| A message to the session, a yes to a read-back, "type it", or "go" while listening | Yes |
+| A message to the session, a yes to a read-back, or "type it" | Yes |
 | "cancel", "no", "pause", or "hang up" | No. They only stop or decline, so they work in any wind |
-| "go", "play", or "start" while paused | No. Every message after it is checked |
+| "go", "play", or "start", paused or not | Yes |
 | A switch to another session | No. The fingerprint in the app decides |
 | Talking over a reply | No. It only stops the reply, and the words are checked when the message ends |
 
-A message's score is how close its voice is to the voiceprint, from -1 to 1. Short speech scores lower for everyone, so the score a message needs depends on how much speech it holds: 0.35 under 1.5 seconds, 0.42 under 3 seconds, and 0.50 from 3 seconds. In lab tests with 40 recorded speakers through the phone's audio link, these thresholds let through about 1% of other people's messages, but more from someone whose voice is close to yours. A single word is hard to judge: expect a quarter to a third of a lone "yes" or "type it" to be refused, more in wind. A longer answer, such as "yes, go ahead and push it", is refused far less often.
+A message's score is how close its voice is to the voiceprint, from -1 to 1. Short speech scores lower for everyone, so the score a message needs depends on how much speech it holds: 0.35 under 1.5 seconds, 0.42 under 3 seconds, and 0.50 from 3 seconds. In lab tests with 40 recorded speakers through the phone's audio link, these thresholds let through about 1% of other people's messages, but more from someone whose voice is close to yours. A single word is hard to judge: expect a quarter to a third of a lone "yes", "go", or "type it" to be refused, more in wind. A longer answer, such as "yes, go ahead and push it", is refused far less often.
 
 A refused message gets the warning tone and "Didn't catch your voice. Say it again." Nothing reaches the session, and a yes or "type it" that was waiting still waits, so say it again. Nothing locks after many refusals.
 
@@ -340,7 +340,7 @@ You can also ask by voice. Say something like "talk slower from now on" or "keep
 | `Saving calls can be turned on only in a terminal` | The command ran from a script or a session. Run `walkie-gateway save-calls on` in a terminal yourself |
 | "I've stopped saving this call" | The disk is nearly full, or a write failed. The gateway's log has a line that starts `stopped saving the call`, with the reason. Free some space, and the next call is saved again |
 | `Checksum mismatch for ...` | The download was damaged, or the file changed at its source. Nothing from it was installed. Run the command again. If it goes on, [open an issue](https://github.com/bennyjo/walkie-talkie/issues) |
-| Pairing says "That didn't work. Check the address, and that the code is still valid" | The code ran out after two minutes, was used, or was mistyped three times. For a new one, press Ctrl+C on the Mac and run the same command again. If a fresh code fails too, check the address, turn off any other VPN on the phone, and check that Tailscale is connected there |
+| Pairing says "That didn't work. Check the address and the letters" | If a letter is wrong, fix it and tap **Pair** again. The code runs out after two minutes, after three tries, or once used. For a new one, press Ctrl+C on the Mac and run the same command again. If a fresh code fails too, check the address, turn off any other VPN on the phone, and check that Tailscale is connected there |
 | The app says "Connecting to the Mac" | Check Tailscale on both ends, and that the gateway is running |
 | The app says "Can't reach your Mac" | Turn off any VPN that blocks Tailscale, check Tailscale on both ends, and check the Mac is awake, with its lid open |
 | The app says "Tailscale isn't connected on this phone" | The phone has no VPN network, so the app sends nothing. Connect Tailscale on the phone |

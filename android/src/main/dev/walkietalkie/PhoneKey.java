@@ -18,9 +18,10 @@ import java.util.Date;
 
 /**
  * The phone's signing key. It's made in the phone's secure hardware and never leaves it. It signs
- * only after a strong fingerprint, once per fingerprint, and only while the phone is unlocked. Adding
- * a fingerprint to the phone destroys it, and it stops signing when the pairing runs out, so either
- * way the phone pairs again. The Mac keeps the public half.
+ * only after a strong biometric, once each time, and only while the phone is unlocked. That's a
+ * fingerprint, or a face on a phone whose face unlock Android rates as strong. Adding a fingerprint
+ * to the phone destroys it, and it stops signing when the pairing runs out, so either way the phone
+ * pairs again. The Mac keeps the public half.
  */
 final class PhoneKey {
     static final int PAIRING_DAYS = 30; // the gateway's own limit, which this backs up

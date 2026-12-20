@@ -127,10 +127,65 @@ class SpeakerCheckTest(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn(VOICE_REFUSED, self.said())
         self.assertTrue(self.conversation.paused)
 
-    async def test_go_while_paused_is_not_checked(self):
+    async def test_a_strangers_go_does_not_start_listening_again(self):
+        for text in ("Go.", "Play.", "Start."):
+            with self.subTest(text=text):
+                self.make()
+                self.conversation.paused = True
+                line = self.finish(text, STRANGER, seconds=0.4)
+                self.assertEqual((line["kind"], line["threshold"], line["outcome"]), ("resume", 0.35, "refused"))
+                self.assertTrue(self.conversation.paused)
+                self.assertEqual((self.tones(), self.said()), (["warn"], [VOICE_REFUSED]))
+                self.finish(text, OWNER, seconds=0.4)
+                self.assertFalse(self.conversation.paused)
+
+    async def test_a_go_that_could_not_be_scored_does_not_start_listening(self):
         self.conversation.paused = True
-        self.assertIsNone(self.finish("Go.", STRANGER, seconds=0.4))
+        self.assertEqual(self.finish("Go.", None, seconds=0.4)["outcome"], "refused")
+        self.assertTrue(self.conversation.paused)
+
+    async def test_without_enforcing_anyones_go_starts_listening(self):
+        for speaker, outcome in ((FakeSpeaker(), "would-refuse"), (False, None)):
+            with self.subTest(outcome=outcome):
+                self.make(speaker, enforce=False)
+                self.conversation.paused = True
+                line = self.finish("Go.", STRANGER if speaker else None, seconds=0.4)
+                self.assertEqual(line and line["outcome"], outcome)
+                self.assertFalse(self.conversation.paused)
+                self.assertEqual(self.tones(), [])
+
+    async def test_anyone_can_hang_up_while_paused_and_nothing_else_is_answered(self):
+        self.conversation.paused = True
+        for text in ("Cancel.", "Pause.", "Push the release branch."):
+            self.assertIsNone(self.finish(text, STRANGER))
+        self.assertEqual((self.tones(), self.said(), self.conversation.paused), ([], [], True))
+        self.finish("Hang up.", STRANGER, seconds=0.5)
+        self.assertFalse(self.phone.approved)
+
+    async def go_over_a_reply(self, score, word="Go."):
+        """A lone word over a reply takes its own way in: the hold reads it, and the turn detector never ends it."""
+        self.conversation.speech.transcribe = lambda audio: word
+        self.speaker.next_score = score
+        self.conversation.played_until = self.conversation.clock() + 30     # a long reply is sounding
+        self.conversation.phone_message({"t": "hold", "id": 1})
+        for sound, seconds in ((VOICE, 0.3), (QUIET, module.OUTPUT_DELAY_SECONDS + module.HOLD_WAIT_SECONDS + 0.3)):
+            for _ in range(int(seconds * RATE * 2 / len(sound))):
+                self.conversation.mic_packet(sound)
+                await asyncio.sleep(len(sound) / 2 / RATE)
+        self.assertIsNone(self.conversation.hold)
+
+    async def test_a_strangers_go_over_a_reply_does_not_start_listening_either(self):
+        self.conversation.paused = True
+        await self.go_over_a_reply(STRANGER)
+        self.assertTrue(self.conversation.paused)
+        self.assertEqual((self.tones(), self.said()), (["warn"], [VOICE_REFUSED]))
+        await self.go_over_a_reply(OWNER)
         self.assertFalse(self.conversation.paused)
+
+    async def test_a_strangers_pause_over_a_reply_still_pauses(self):
+        await self.go_over_a_reply(STRANGER, "Pause.")
+        self.assertTrue(self.conversation.paused)
+        self.assertEqual(self.speaker.scored, [])
 
     async def test_a_switch_is_left_to_the_fingerprint(self):
         self.link.sessions["8"].cwd, self.link.sessions["8"].login = "/work/docs", "default"
