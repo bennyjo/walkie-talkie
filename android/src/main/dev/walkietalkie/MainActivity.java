@@ -589,9 +589,12 @@ public class MainActivity extends Activity {
             boolean replaced = paired;
             main.post(() -> {
                 pairMessage.setText(result);
-                codeField.setText("");
-                if (replaced) newPairing();
-                else pairScreen.failed();
+                if (replaced) {
+                    codeField.setText("");
+                    newPairing();
+                } else {
+                    pairScreen.failed(); // the code stays, so a typo doesn't mean typing 16 letters again
+                }
                 render();
             });
         }, "walkie-pair").start();
