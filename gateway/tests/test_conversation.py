@@ -261,7 +261,7 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
                      "Say 'yes' to delete the release.", "'Yes' deletes it. Shall I?"):
             with self.subTest(text=text):
                 self.relay("note-1", text)
-                await self.by_then(lambda: text.split()[-1] in " ".join(self.phone.said()))
+                await self.by_then(lambda: text in " ".join(self.phone.said()))
                 await self.settle(0.5)
                 self.assertIsNone(self.conversation.readback)
                 self.yes()

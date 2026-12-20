@@ -4,9 +4,9 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import signal
 import stat
-import re
 import struct
 import shutil
 import subprocess
