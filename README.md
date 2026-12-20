@@ -118,7 +118,7 @@ To change how fast the voice talks, how long it pauses between sentences and sec
 
 A live session can do anything you can do at its keyboard, so getting into one should be as hard as getting into your bank account. When in doubt, Walkie Talkie does what a banking app does.
 
-**Getting in.** If you paired on a Tailscale network that you alone control, anyone trying to talk to a session from outside the Mac needs all of these at once: a device on your tailnet, at the paired phone's address, holding the paired app's secret token, and your fingerprint on that phone's hardware key, for that session, at the start of that call.
+**Getting in.** If you paired on a Tailscale network that you alone control, anyone trying to start a call with a session from outside the Mac needs all of these at once: a device on your tailnet, at the paired phone's address, holding the paired app's secret token, and your fingerprint on that phone's hardware key, for that session, at the start of that call.
 
 - **A fingerprint at every call and every switch.** On a phone whose face unlock Android rates as strong, a face counts as well. It unlocks a key in the phone's secure hardware for one signature. The gateway and the session both check it before the session takes a spoken prompt.
 - **Private network only.** The gateway listens only on the Mac's Tailscale address, and accepts only the one paired phone. No port faces the internet. The app dials the Mac only through the VPN that is active on the phone, so with no VPN on, it sends nothing.
