@@ -18,8 +18,13 @@ final class PairCode {
     private final byte[] secret;
     private final String nonces;
 
-    /** code is what clean gave. The nonces are the gateway's and this phone's, fresh for this connection. */
+    /**
+     * code is what clean gave. The nonces are the gateway's and this phone's, fresh for this connection.
+     * The gateway's is whatever came over the network, so anything but 32 hex characters is refused: a
+     * longer one could hold a key of its sender's, and the proof would cover that one too.
+     */
     PairCode(String code, String serverNonce, String clientNonce) throws GeneralSecurityException {
+        if (!serverNonce.matches("[0-9a-fA-F]{32}")) throw new GeneralSecurityException("not a nonce");
         secret = MessageDigest.getInstance("SHA-256").digest(("walkie-pair|" + code).getBytes(StandardCharsets.US_ASCII));
         nonces = serverNonce + "|" + clientNonce;
     }

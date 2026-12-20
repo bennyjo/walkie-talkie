@@ -92,6 +92,14 @@ if [ -n "$RUN_TESTS" ]; then
   "$JAVA_HOME/bin/java" -ea -cp out/test dev.walkietalkie.MicChoiceTest
   "$JAVA_HOME/bin/java" -ea -cp out/test dev.walkietalkie.OwnSoundTest
   "$JAVA_HOME/bin/java" -ea -cp out/test dev.walkietalkie.UpdateFlowTest
+  # The app's own side of pairing, over loopback. It needs Android's classes to compile, and the
+  # emulator's Variant to pair without a VPN. android.jar has no working JSONObject, so test/org/json has one.
+  mkdir -p out/test/pairing
+  "$JAVA_HOME/bin/javac" -Xlint:all,-options -Werror -implicit:none -source 11 -target 11 -classpath "$JAR" -d out/test/pairing \
+    src/main/dev/walkietalkie/GatewayLink.java src/main/dev/walkietalkie/PairCode.java src/main/dev/walkietalkie/Pairing.java \
+    src/main/dev/walkietalkie/PairSwap.java src/main/dev/walkietalkie/PhoneKey.java src/debug/dev/walkietalkie/Variant.java \
+    test/org/json/JSONException.java test/org/json/JSONObject.java test/dev/walkietalkie/PairExchangeTest.java
+  "$JAVA_HOME/bin/java" -ea -cp "out/test/pairing:$JAR" dev.walkietalkie.PairExchangeTest
   exit 0
 fi
 BUILD="out/$VARIANT"

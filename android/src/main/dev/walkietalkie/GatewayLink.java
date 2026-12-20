@@ -261,7 +261,7 @@ final class GatewayLink {
             socket = s;
             try {
                 s.setTcpNoDelay(true);
-                connect(context, s, pairing.host);
+                connect(context, s, pairing.host, PORT);
                 DataInputStream in = new DataInputStream(new BufferedInputStream(s.getInputStream()));
                 DataOutputStream out = new DataOutputStream(new BufferedOutputStream(s.getOutputStream()));
                 s.setSoTimeout(LOGIN_TIMEOUT_MS);
@@ -327,7 +327,7 @@ final class GatewayLink {
      * address over whatever other network the phone has. It can't tell whether that VPN is Tailscale.
      * The emulator's build reaches its own host without a VPN.
      */
-    private static void connect(Context context, Socket s, String host) throws IOException {
+    private static void connect(Context context, Socket s, String host, int port) throws IOException {
         if (!Variant.TEST || Pairing.tailnetAddress(host)) {
             ConnectivityManager networks = context.getSystemService(ConnectivityManager.class);
             Network active = networks.getActiveNetwork();
@@ -335,7 +335,7 @@ final class GatewayLink {
             if (what == null || !what.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) throw new NoVpnException();
             active.bindSocket(s);
         }
-        s.connect(new InetSocketAddress(host, PORT), CONNECT_TIMEOUT_MS);
+        s.connect(new InetSocketAddress(host, port), CONNECT_TIMEOUT_MS);
     }
 
     private void closeSocket() {
@@ -471,10 +471,10 @@ final class GatewayLink {
      * the main thread. The code never goes out, and only an answer sealed under it is taken, so a
      * device in between can't read the token, swap the key, or answer in the Mac's place.
      */
-    static String pair(Context context, String host, String code, String publicKey)
+    static String pair(Context context, String host, int port, String code, String publicKey)
             throws IOException, JSONException, GeneralSecurityException {
         try (Socket s = new Socket()) {
-            connect(context, s, host);
+            connect(context, s, host, port);
             s.setSoTimeout(LOGIN_TIMEOUT_MS);
             DataInputStream in = new DataInputStream(new BufferedInputStream(s.getInputStream()));
             DataOutputStream out = new DataOutputStream(new BufferedOutputStream(s.getOutputStream()));

@@ -67,8 +67,10 @@ security.pair_secret, which stands in for the token here: P is its HMAC of S, C 
 answer is SEALED under its frame_key(S, C). Why that holds against a device in between, which can
 read, change, drop and replay everything:
 
-- It can't make a P for its own key or change K, because that takes the code. So the gateway stores
-  only the key of a phone that the code was typed into.
+- It can't make a P for its own key or change K, because that takes the code. It can choose the S
+  that the phone answers, but the app takes only 32 hex characters there, and the gateway only a C of
+  32 characters, so a P can't be read as one for another key. Nor does the gateway take a K with
+  anything but base64 in it. So the gateway stores only the key of a phone that the code was typed into.
 - It can't read T, or make an answer that opens, because that takes the code too. So the phone
   stores only a token from the gateway that showed the code.
 - Both nonces are in P and in the seal's key, so nothing recorded counts on another connection.
@@ -85,7 +87,7 @@ gateway refuses it, whatever the code, and says on the Mac to update the app. Th
 that message or takes a plain answer, so neither side can be talked down to it.
 
 Updating the app. THIS PART MUST NOT CHANGE, and neither may what it stands on: the frame header,
-the type numbers of CONTROL, SEALED and UPDATE, the challenge, the auth and ok messages' fields named
+the type numbers of CONTROL, SEALED and UPDATE, the challenge and its 32 hex characters, the auth and ok messages' fields named
 here (t, nonce, mac, run, down, up, approved, expired), the proofs, the seal, and ping and pong with
 their ms. Nor may pairing: pair-proof with its nonce, key and mac, the code's letters, its secret, and
 the sealed paired with its token. A pairing lasts PAIRING_DAYS, so a phone left for longer pairs again

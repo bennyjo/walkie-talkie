@@ -1071,7 +1071,8 @@ class Conversation:
         units = speech.feed(text + "\n") + speech.finish()
         spoken = " ".join(units)
         whole = speech.spoke and not speech.truncated and LEFT_OUT not in spoken.lower()
-        relayed = Relayed(note, units, whole and "yes" not in words_of(spoken))     # its echo could be the yes
+        says_yes = "yes" in words_of(spoken.replace("'", " "))  # quoted too: its echo could be the yes
+        relayed = Relayed(note, units, whole and not says_yes)
         if self.held_relays is None:
             self._queue_relay(relayed)
         else:

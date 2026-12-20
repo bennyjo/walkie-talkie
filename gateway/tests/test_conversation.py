@@ -257,7 +257,8 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
     async def test_a_reply_that_says_yes_cannot_take_one_because_its_echo_could_be_it(self):
         self.session.front_desk = True
         self.choose()
-        for text in ("Yes. Should I delete the release?", "Say yes to delete the release.", "Delete it? YES or no?"):
+        for text in ("Yes. Should I delete the release?", "Say yes to delete the release.", "Delete it? YES or no?",
+                     "Say 'yes' to delete the release.", "'Yes' deletes it. Shall I?"):
             with self.subTest(text=text):
                 self.relay("note-1", text)
                 await self.by_then(lambda: text.split()[-1] in " ".join(self.phone.said()))

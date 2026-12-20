@@ -6,6 +6,7 @@ import json
 import os
 import signal
 import stat
+import re
 import struct
 import shutil
 import subprocess
@@ -559,6 +560,7 @@ class OldApp:
             secret = hashlib.sha256(b"walkie-pair|" + code.encode()).digest()
             return hmac.new(secret, "|".join(parts).encode(), hashlib.sha256)
 
+        assert re.fullmatch("[0-9a-f]{32}", self.theirs)    # the app proves nothing to any other nonce
         self.send({"t": "pair-proof", "nonce": self.mine, "key": key,
                    "mac": keyed("pair", self.theirs, self.mine, key).hexdigest()})
         self.box = AESGCM(keyed("frames", self.theirs, self.mine).digest())

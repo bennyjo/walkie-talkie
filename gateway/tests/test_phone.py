@@ -835,6 +835,27 @@ class PairingUnderAttackTest(PairingTest):
         self.assertIsNone(await self.pair(self.pairing.code))
         self.assertFalse(self.store.paired)
 
+    async def test_a_proof_with_more_hidden_in_the_nonce_pairs_nobody(self):
+        """The app refuses such a nonce. This phone answers it, and the gateway must still not take the key."""
+        real = {}
+
+        def to_phone(kind, payload):
+            real["nonce"] = json.loads(payload)["nonce"]
+            return kind, control({"t": "challenge", "nonce": "|".join((real["nonce"], "3" * 32, self.evil.public))})[HEADER.size:]
+
+        def to_gateway(kind, payload):
+            proof = json.loads(payload)
+            real["sent"] = {**proof, "nonce": "3" * 32, "key": "|".join((self.evil.public, proof["nonce"], proof["key"]))}
+            return control(real["sent"])[4], control(real["sent"])[HEADER.size:]
+
+        self.between.to_phone, self.between.to_gateway = to_phone, to_gateway
+        code = self.pairing.code
+        self.assertIsNone(await self.pair(code))
+        sent = real["sent"]
+        self.assertEqual(sent["mac"], security.pair_mac(security.pair_secret(code), real["nonce"], sent["nonce"], sent["key"]))
+        self.assertFalse(self.store.paired)     # the proof was good, so it was the key that was refused
+        self.assertFalse(os.path.exists(self.store.key_path))
+
     async def test_a_recorded_proof_is_worthless_on_the_attackers_own_connection(self):
         self.between.to_gateway = lambda kind, payload: None    # the phone's proof never arrives, so the code is still good
         phone = asyncio.ensure_future(self.pair(self.pairing.code))

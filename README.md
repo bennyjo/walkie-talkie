@@ -12,13 +12,13 @@ Your voice gets the same power as your keyboard in a live Claude Code session.
 
 - This code. One author wrote it, and nobody has audited it.
 - The app, if you download it. The author builds and signs it.
-- Your Tailscale network. Whoever controls it can see that a call is on, and cut it.
+- Your Tailscale network. Whoever controls it can see when and how much you talk, and block calls and pairing.
 - Your Mac. Any program running as you, including a Claude Code session, can listen to a call, speak in it, or let itself in.
 - Your phone's fingerprint, or its face unlock where Android rates that as strong.
 
 **Don't use it if:**
 
-- someone else manages your Tailscale network or your Mac
+- someone else manages your Mac
 - a stranger's spoken words could do harm in the session
 - you can't keep the phone with you during a call
 

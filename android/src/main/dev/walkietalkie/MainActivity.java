@@ -578,12 +578,13 @@ public class MainActivity extends Activity {
             String shown = "";
             boolean paired = false;
             try {
-                PairSwap.run(Pairing.vault(this), address, key -> GatewayLink.pair(this, address, code, key));
+                PairSwap.run(Pairing.vault(this), address, key -> GatewayLink.pair(this, address, GatewayLink.PORT, code, key));
                 paired = true;
             } catch (PhoneKey.Unavailable e) {
                 shown = e.getMessage();
             } catch (Exception e) {
-                shown = "That didn't work. Check the address, and that the code is still valid.";
+                shown = "That didn't work. Check the address and the letters."
+                        + " After three tries or two minutes, get a new code on your Mac.";
             }
             String result = shown;
             boolean replaced = paired;
