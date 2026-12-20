@@ -31,14 +31,16 @@ class Recorder:
 
     def __init__(self):
         self.packets = []
+        self.numbers = []
         self.messages = []
         self.new_runs = 0
         self.connections = 0
         self.grants = []
         self.startable = True
 
-    def mic_packet(self, packet):
+    def mic_packet(self, packet, number):
         self.packets.append(packet)
+        self.numbers.append(number)
 
     def mic_gap(self):
         self.packets.append("gap")
@@ -249,6 +251,7 @@ class PhoneServerTest(unittest.IsolatedAsyncioTestCase):
         await phone.writer.drain()
         await asyncio.sleep(0.05)
         self.assertEqual(self.conversation.packets, [b"a", b"b", "gap", b"c", b"d"])
+        self.assertEqual(self.conversation.numbers, [1, 2, 253, 254])
         phone.close()
 
     async def test_a_resume_with_every_frame_is_no_gap(self):

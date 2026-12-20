@@ -15,7 +15,7 @@ import sys
 import termios
 import time
 
-from . import security, update, voiceprint
+from . import recording, security, update, voiceprint
 from .conversation import SPEAKER_THRESHOLDS, Conversation
 from .front_desk import MOD_DIR
 from .modlink import ModLink, in_use
@@ -148,7 +148,8 @@ async def serve(args, options):
     conversation = Conversation(speech, VoiceDetector(args.models), OpusDecoder, OpusEncoder(),
                                 voice_file=os.path.join(state_dir, "voice"), pause_file=os.path.join(state_dir, "paused"),
                                 heard=not args.no_heard, talk_file=talk_file(), speaker=speaker,
-                                enforce_speaker=args.enforce_speaker, speaker_thresholds=args.speaker_thresholds)
+                                enforce_speaker=args.enforce_speaker, speaker_thresholds=args.speaker_thresholds,
+                                saving=recording.Saving(state_dir))
     store = security.PhoneStore(state_dir)
     pairing = security.PairingWindow() if args.pair else None
     app = update.load(state_dir)
@@ -513,6 +514,24 @@ def enroll(args):
     voiceprint.enroll(args.state, args.models, voiceprint.recorder(device))
 
 
+def save_calls(state, setting):
+    """Turns saving on or off, if asked, and says which it is. Only this command changes it."""
+    if setting == "on" and not sys.stdin.isatty():
+        raise security.SecurityError("Saving calls can be turned on only in a terminal, by you, so a session doesn't do it "
+                                     "unasked.")
+    if setting:
+        recording.turn(state, setting == "on")
+    folder = recording.calls_dir(state)
+    if recording.is_on(state):
+        print("Saving calls is on. Each call that starts from now on is saved in %s, as unencrypted audio, until you delete "
+              "it. A notice says so as the call starts. To turn it off: walkie-gateway save-calls off" % folder, flush=True)
+    else:
+        print("Saving calls is off. Calls that start from now on aren't saved.%s To turn it on: walkie-gateway save-calls on"
+              % (" The ones saved before are still in %s." % folder if os.path.isdir(folder) else ""), flush=True)
+    if setting:
+        print("A call that's on now stays as it started.", flush=True)
+
+
 def _thresholds(text):
     try:
         values = tuple(float(part) for part in text.split(","))
@@ -626,6 +645,10 @@ def main(argv=None):
                                        "without it, the inputs are listed to choose from")
     voice.add_argument("--state", default=security.default_state_dir(), help="the gateway's private folder")
     voice.add_argument("--models", default=default_models_dir(), help="folder that holds the speech models")
+    saving = commands.add_parser("save-calls", help="save both sides of every call on this Mac, or stop; without on or "
+                                                    "off, say which it is")
+    saving.add_argument("setting", nargs="?", choices=("on", "off"))
+    saving.add_argument("--state", default=security.default_state_dir(), help="the gateway's private folder")
     lost = commands.add_parser("revoke", help="stop trusting the paired phone, at once: for a lost or stolen phone")
     lost.add_argument("--state", default=security.default_state_dir(), help="the gateway's private folder")
     setup = commands.add_parser("install", help="install the mod into the logins you name, and say which may connect")
@@ -649,6 +672,13 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.command == "revoke":
         revoke(args.state)
+        return 0
+    if args.command == "save-calls":
+        try:
+            save_calls(args.state, args.setting)
+        except (security.SecurityError, OSError) as e:
+            print("%s\nThe setting is unchanged." % e, file=sys.stderr)
+            return 1
         return 0
     if args.command == "setup":
         try:

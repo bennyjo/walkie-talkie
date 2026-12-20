@@ -404,7 +404,7 @@ class PhoneServer:
                     if seq - self.up > MIC_GAP_FRAMES:  # the phone only keeps its last 10 s to resend
                         self.conversation.mic_gap()
                     self.up = seq
-                    self.conversation.mic_packet(payload[MIC_HEADER.size:])
+                    self.conversation.mic_packet(payload[MIC_HEADER.size:], seq)
             elif kind == CONTROL:
                 message = json.loads(payload)
                 if message.get("t") == "ping":
