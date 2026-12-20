@@ -293,7 +293,7 @@ The gateway's own notices, such as "Paused." or "It's in the queue.", speak in t
 
 ## How it talks
 
-How fast the voice talks, how long it pauses, and how the session words its replies are set in one Markdown file on the Mac, `~/.config/walkie-talkie/talk.md`. It works like an `AGENTS.md` for talking. Without the file, you get the defaults below. Edits take effect without a restart: the pace from the next sentence, and the rules from the next prompt.
+How fast the voice talks, how long it pauses, and how the session words its replies are set in one Markdown file on the Mac, `~/.config/walkie-talkie/talk.md`. It works like an `AGENTS.md` for talking, so its text goes into every session you call, and whatever can write it steers every later call: see [Security](security.md#what-this-cant-stop). Without the file, you get the defaults below. Edits take effect without a restart: the pace from the next sentence, and the rules from the next prompt.
 
 The front matter, between two `---` lines, sets the pace. Each setting is optional, and goes on its own line as its exact name, a colon, and a plain number, such as `speed: 0.8`:
 

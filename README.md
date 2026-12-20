@@ -4,6 +4,32 @@ Talk with your live Claude Code session, such as [Firstmate](https://github.com/
 
 <!-- DEMO GIF PLACEHOLDER: a short clip of a walk, talking to a Firstmate session, goes here. -->
 
+## Before you install
+
+Your voice gets the same power as your keyboard in a live Claude Code session.
+
+**What you're trusting:**
+
+- This code. One author wrote it, and nobody has audited it.
+- The app, if you download it. The author signs it.
+- Your Tailscale network. Pairing relies on it: whoever controls it while you pair can get in without your fingerprint from then on.
+- Your Mac. Any program running as you, including a Claude Code session, can listen to a call, speak in it, or let itself in.
+- Your phone's fingerprint, or its face unlock where Android rates that as strong.
+
+**Don't use it if:**
+
+- someone else manages your Tailscale network or your Mac
+- the session shouldn't act on a stranger's words
+- you can't keep the phone with you during a call
+
+**What it can't stop:**
+
+- The mic has no wake word. Anyone nearby, or a recording of your voice, can become a prompt.
+- A phone taken during a call keeps talking to that session until your headphones disconnect, or up to four hours with none.
+- Replies are read out as written, so text from a web page can reach your ears.
+
+The full list: [docs/security.md](docs/security.md).
+
 ## Quick start
 
 You need:
@@ -13,8 +39,6 @@ You need:
 - a Mac on Apple silicon, with Claude Code 2.1.318 or later, which you've started and signed in to at least once
 - `git` and [uv](https://docs.astral.sh/uv/getting-started/installation/) on the Mac. After installing uv, open a new terminal
 - about 10 minutes, plus a download of about 1 GB
-
-A call gives your voice the same power as your keyboard in that session, so read [the limits](#security) before you rely on this.
 
 1. **Connect the phone and the Mac.** Install [Tailscale](https://tailscale.com/download) on both, sign in to the same account, and connect. It's the private network your voice travels over.
 
@@ -96,8 +120,8 @@ A live session can do anything you can do at its keyboard, so getting into one s
 
 **Getting in.** To talk to a session, someone needs all of these at once: a device on your tailnet, at the paired phone's address, holding the paired app's secret token, and your fingerprint on that phone's hardware key, for that session, at the start of that call.
 
-- **A fingerprint at every call and every switch.** It unlocks a key in the phone's secure hardware for one signature. The gateway and the session both check it before the session takes a spoken prompt.
-- **Private network only.** The gateway listens only on the Mac's Tailscale address, and accepts only the one paired phone. No port faces the internet. The app dials the Mac only through the VPN network, so with Tailscale off on the phone, it sends nothing.
+- **A fingerprint at every call and every switch.** On a phone whose face unlock Android rates as strong, a face counts as well. It unlocks a key in the phone's secure hardware for one signature. The gateway and the session both check it before the session takes a spoken prompt.
+- **Private network only.** The gateway listens only on the Mac's Tailscale address, and accepts only the one paired phone. No port faces the internet. The app dials the Mac only through the VPN that is active on the phone, so with no VPN on, it sends nothing.
 - **The call is encrypted by the app and the gateway themselves.** Every frame after the login is encrypted and authenticated with a key made for that one connection from the pairing token and both sides' login nonces. Tailscale is a second layer around it, not the only one.
 - **Only the sessions you allow.** The mod connects only on the logins you name, and you can keep folders and repositories off the phone.
 - **Speech stays on your devices.** It's recognized and spoken on your Mac. The phone speaks only a few fixed warnings of its own, in Android's offline voice. There's no cloud speech service, crash reporter, or analytics, and nothing you say is logged. Claude Code sends your prompts and replies to Anthropic, as it does when you type.
@@ -105,14 +129,14 @@ A live session can do anything you can do at its keyboard, so getting into one s
 - **Calls end.** At Stop, when you say "hang up", the moment the Bluetooth headphones disconnect, after 30 minutes with nothing said, after 2 minutes without the phone, and after four hours at most. The next call takes a new fingerprint.
 - **The gateway's own words start with a tone.** Notices such as "Paused." play after a short tone that only the phone makes, in the voice you chose for that session. A reply never gets that tone. The tone marks where a notice starts, not where it ends: a notice is a sentence or two, and anything after it may be a reply.
 
-**Once you're in.** These are the limits. Read them before you rely on this.
+**Once you're in.** These are the limits, with more detail than [the summary above](#before-you-install).
 
 - **Your voice has your keyboard's authority.** A spoken prompt does whatever a typed one would in that session, tools included. In a session that runs without permission prompts, that's everything. Connect the sessions you'd hand a keyboard to.
 - **The mic can't tell who's speaking.** It's live, with no wake word. Anyone close enough can become a prompt. You can [enroll your voice](docs/usage.md#listen-only-to-your-voice) so the gateway drops messages that don't sound like you, but it only logs scores until you turn on enforcing, and even then it's a filter, not a lock: it doesn't stop a recording of your voice, or a voice close to yours. Say "pause", or stop the app, when you talk to someone else.
 - **A phone taken during a call** can talk to that one session only while your Bluetooth headphones stay connected. The call ends at once when they disconnect, including when their battery runs out. A thief who stays within radio range of your headphones can keep talking until you say "hang up", for up to four hours. A call with no Bluetooth headphones connected, whatever the mic, has no headphones to lose, so it carries on in a thief's hands until 30 minutes pass with nothing said. With **Speaker replies** on, they also hear the replies. It can't start another call or switch sessions.
 - **A spoken yes is not a lock.** Only the fingerprint confirmation at a front desk is, and the session that receives it still acts by reading a note.
-- **A compromised Tailscale account** could put a device between the phone and the Mac. It could see that a call is on, and how much is said, and cut it, but it couldn't read a call, add to it, or start one without the token and your fingerprint. Use two-factor sign-in for Tailscale.
-- **Programs running as you on the Mac** can reach the gateway's private folder. They can relabel a session, speak in Claude's voice, or grant themselves a session. Such a program can already type into your terminals.
+- **A compromised Tailscale account** could put a device between the phone and the Mac. It could see that a call is on, and how much is said, and cut it, but once you've paired, it couldn't read a call, add to it, or start one without the token and your fingerprint. Pairing is the exception: a device in between while you pair can keep the token and give the gateway its own key, and from then on it can start calls with no fingerprint. Pair only on a network you alone control, and use two-factor sign-in for Tailscale.
+- **Programs running as you on the Mac,** including any Claude Code session that can run commands, can reach the gateway's private folder. They can relabel a session, speak in Claude's voice, or grant themselves a session. Such a program can already type into your terminals. A session that read a hostile web page counts as one.
 
 **If you lose your phone,** remove it in the [Tailscale admin console](https://login.tailscale.com/admin/machines) from any browser. That cuts it off at once, wherever you are. Then run this on the Mac, from the `walkie-talkie` folder you cloned:
 
