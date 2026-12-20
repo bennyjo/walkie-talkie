@@ -431,7 +431,7 @@ class RestartTest(unittest.IsolatedAsyncioTestCase):
     async def test_it_waits_for_a_pairing(self):
         self.server.pairing = security.PairingWindow()
         self.assertTrue(self.server.busy())
-        self.assertTrue(self.server.pairing.attempt(self.server.pairing.code))
+        self.server.pairing.code = None     # as a pairing that worked leaves it
         self.assertFalse(self.server.busy())
 
 
@@ -554,6 +554,16 @@ class OldApp:
         kind, answer = await self.opened()
         return kind, json.loads(answer)
 
+    async def pair(self, code, key):
+        def keyed(*parts):
+            secret = hashlib.sha256(b"walkie-pair|" + code.encode()).digest()
+            return hmac.new(secret, "|".join(parts).encode(), hashlib.sha256)
+
+        self.send({"t": "pair-proof", "nonce": self.mine, "key": key,
+                   "mac": keyed("pair", self.theirs, self.mine, key).hexdigest()})
+        self.box = AESGCM(keyed("frames", self.theirs, self.mine).digest())
+        return await self.opened()
+
     async def opened(self):
         kind, body = await self.read()
         assert kind == 4
@@ -618,10 +628,11 @@ class OfferTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await app.reader.read(), b"")
 
     async def test_how_an_old_app_pairs_again_never_changes(self):
+        # From before this, an app that pairs with "pair" can't: its pairing trusted whatever was in between. It
+        # still fetches its update, as above, for as long as it's paired.
         self.server.pairing = security.PairingWindow()
         app = await self.old_app()
-        app.send({"t": "pair", "code": self.server.pairing.code, "key": KEY.public})
-        kind, answer = await app.read()
+        kind, answer = await app.pair(self.server.pairing.shown().replace("-", ""), KEY.public)
         answer = json.loads(answer)
         self.assertEqual((kind, sorted(answer), answer["t"]), (1, ["t", "token"], "paired"))
         self.assertRegex(answer["token"], "^[0-9a-f]{64}$")

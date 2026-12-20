@@ -226,10 +226,14 @@ async def pair(host, port, code, key_file):
     public = base64.b64encode(key.public_key().public_bytes(
         serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)).decode()
     reader, writer = await asyncio.open_connection(host, port)
-    await read_frame(reader)
-    writer.write(control({"t": "pair", "code": code, "key": public}))
-    await writer.drain()
     _, payload = await read_frame(reader)
+    server_nonce, client_nonce = json.loads(payload)["nonce"], security.new_nonce()
+    secret = security.pair_secret(code.replace("-", "").upper())
+    writer.write(control({"t": "pair-proof", "nonce": client_nonce, "key": public,
+                          "mac": security.pair_mac(secret, server_nonce, client_nonce, public)}))
+    await writer.drain()
+    seal = security.Seal(security.frame_key(secret, server_nonce, client_nonce), security.PHONE_TO_GATEWAY)
+    _, payload = opened(seal, *await read_frame(reader))
     print(json.loads(payload)["token"])
 
 

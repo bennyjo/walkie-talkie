@@ -57,17 +57,42 @@ phone silenced a reply because it heard a voice over it, and "switch" with the
 id of a session tapped in the app's list, which the gateway answers with a
 "confirm" for that session's fingerprint, as for a spoken switch.
 
-To pair instead: phone sends {"t": "pair", "code": C, "key": K}, with K its public
-key, and the gateway answers {"t": "paired", "token": T} and closes. Pairing has no
-token to seal with yet, so it relies on the tailnet, once.
+To pair instead, after the challenge:
+
+    phone    {"t": "pair-proof", "nonce": C, "key": K, "mac": P}
+    gateway  {"t": "paired", "token": T}      sealed, and then it closes
+
+K is the phone's public key. The code on the Mac's screen is never sent. It makes a key,
+security.pair_secret, which stands in for the token here: P is its HMAC of S, C and K, and the
+answer is SEALED under its frame_key(S, C). Why that holds against a device in between, which can
+read, change, drop and replay everything:
+
+- It can't make a P for its own key or change K, because that takes the code. So the gateway stores
+  only the key of a phone that the code was typed into.
+- It can't read T, or make an answer that opens, because that takes the code too. So the phone
+  stores only a token from the gateway that showed the code.
+- Both nonces are in P and in the seal's key, so nothing recorded counts on another connection.
+- It can test guesses at the code on what it recorded, with no limit on tries. The code is random,
+  from 26 ** 16, about 75 bits, so trying them all is hopeless. A short code would fall in moments.
+
+There's nothing to compare by eye. If anything was changed on the way, the gateway refuses the
+phone, or the phone refuses the answer, and the side that refuses stores nothing. If only the answer
+was lost or changed, the gateway holds a pairing that nobody has the token for, and pairing again
+replaces it.
+
+An app from before this sends {"t": "pair", "code": C, "key": K} and takes a plain answer. The
+gateway refuses it, whatever the code, and says on the Mac to update the app. The app never sends
+that message or takes a plain answer, so neither side can be talked down to it.
 
 Updating the app. THIS PART MUST NOT CHANGE, and neither may what it stands on: the frame header,
 the type numbers of CONTROL, SEALED and UPDATE, the challenge, the auth and ok messages' fields named
 here (t, nonce, mac, run, down, up, approved, expired), the proofs, the seal, and ping and pong with
-their ms. Nor may pairing: pair with its code and key, and paired with its token. A pairing lasts
-PAIRING_DAYS, so a phone left for longer pairs again before it can fetch anything. An app from before
-any other change must still be able to fetch the version that has it. Add new messages instead. After
-a login that isn't in an approved run:
+their ms. Nor may pairing: pair-proof with its nonce, key and mac, the code's letters, its secret, and
+the sealed paired with its token. A pairing lasts PAIRING_DAYS, so a phone left for longer pairs again
+before it can fetch anything. An app from before any other change must still be able to fetch the
+version that has it. Add new messages instead. The one exception was made for security: an app that
+pairs with "pair" fetches its update while its pairing lasts, and after that takes a manual install.
+After a login that isn't in an approved run:
 
     gateway  {"t": "update", "code": V, "name": W, "size": Z, "sha256": H}
     phone    {"t": "update-get", "at": O}
@@ -154,6 +179,7 @@ class PhoneServer:
         self.clock = clock
         self.conversation = conversation
         self.pairing = pairing
+        self.told_old_app = False   # the Mac's screen has said that the app is too old to pair
         self.limiter = security.FailureLimiter()
         self.server = None
         self.writer = None
@@ -313,8 +339,11 @@ class PhoneServer:
         if kind != CONTROL:
             raise ValueError("expected a control frame")
         hello = json.loads(payload)
+        if hello.get("t") == "pair-proof":
+            await self._pair(hello, nonce, writer, peer)
+            return None
         if hello.get("t") == "pair":
-            await self._pair(hello, writer, peer)
+            self._refuse_old_app()
             return None
         if hello.get("t") != "auth" or not self.store.paired or not self.store.allows(peer):
             self.limiter.failed()
@@ -372,20 +401,32 @@ class PhoneServer:
         log.info("a fingerprint started a run")
         return {"session": session, "modNonce": mod_nonce, "nonce": nonce, "run": run, "sig": sig}, None
 
-    async def _pair(self, hello, writer, peer):
+    def _refuse_old_app(self):
+        """An app from before pair-proof sends its code in the clear and takes any answer, so it never pairs."""
+        self.limiter.failed()
+        log.info("an app too old to pair was refused")
+        if self.pairing and self.pairing.open() and not self.told_old_app:
+            self.told_old_app = True
+            print("The app on the phone is too old to pair with this gateway. Install the current version, then pair.",
+                  flush=True)
+
+    async def _pair(self, hello, nonce, writer, peer):
+        key, client_nonce = hello.get("key"), hello.get("nonce")
         try:
-            security.phone_key(hello.get("key"))
+            security.phone_key(key)
         except ValueError:
             self.limiter.failed()
             log.info("a pairing came without a usable key")  # the code stays good for the real phone
             return
-        if not self.pairing or not self.pairing.attempt(hello.get("code")):
+        secret = self.pairing.attempt(nonce, client_nonce, key, hello.get("mac")) if self.pairing else None
+        if not secret:
             self.limiter.failed()
             log.info("a pairing attempt failed")
             return
-        token = self.store.pair(peer, hello["key"])
+        token = self.store.pair(peer, key)
         self.limiter = security.FailureLimiter()
-        writer.write(control({"t": "paired", "token": token}))
+        seal = security.Seal(security.frame_key(secret, nonce, client_nonce), security.GATEWAY_TO_PHONE)
+        writer.write(sealed(seal, control({"t": "paired", "token": token})))
         await writer.drain()
         self.pairing = None
         print("Paired with the phone at %s." % peer, flush=True)

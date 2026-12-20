@@ -115,7 +115,7 @@ The request in the app waits 2 minutes, then goes. If you tap **Not now**, the s
 
 ## Pause listening
 
-Pausing keeps a conversation with someone else out of the session. The mic stays on, so what's heard still reaches the Mac and is transcribed there to listen for the words that resume. None of it goes to the session, the log, or a [saved call](#save-your-calls). Anyone's voice can resume: a lone "go" from someone nearby counts, so listen for "Listening."
+Pausing keeps a conversation with someone else out of the session. The mic stays on, so what's heard still reaches the Mac and is transcribed there to listen for the words that resume. None of it goes to the session, the log, or a [saved call](#save-your-calls). Unless you turned on `--enforce-speaker`, anyone's voice can resume: a lone "go" from someone nearby counts, so listen for "Listening."
 
 If you don't hear "Paused." or "Listening.", the word was missed, so say it again. The transcriber can miss a word this short, or hear something else, and more often over a reply. If you say a second word before the first confirmation goes out, you hear only the second confirmation, so the last thing you hear is always the current state.
 
@@ -212,9 +212,9 @@ Enroll again to replace the voiceprint after a new collar mic, a long cold, or i
 
 | What you say | Checked |
 | --- | --- |
-| A message to the session, a yes to a read-back, "type it", or "go" while listening | Yes |
+| A message to the session, a yes to a read-back, or "type it" | Yes |
 | "cancel", "no", "pause", or "hang up" | No. They only stop or decline, so they work in any wind |
-| "go", "play", or "start" while paused | No. Every message after it is checked |
+| "go", "play", or "start", paused or not | Yes |
 | A switch to another session | No. The fingerprint in the app decides |
 | Talking over a reply | No. It only stops the reply, and the words are checked when the message ends |
 

@@ -120,31 +120,57 @@ class SealTest(unittest.TestCase):
 
 
 class PairingWindowTest(unittest.TestCase):
+    SERVER, CLIENT = "1" * 32, "2" * 32
+
+    def attempt(self, window, code):
+        mac = security.pair_mac(security.pair_secret(code), self.SERVER, self.CLIENT, "key")
+        return window.attempt(self.SERVER, self.CLIENT, "key", mac)
+
+    def test_a_code_is_too_long_to_search_for_and_cannot_be_typed_into_an_app_that_would_send_it(self):
+        window = security.PairingWindow(Clock())
+        self.assertRegex(window.code, "^[A-Z]{16}$")    # an old app's field takes digits only
+        self.assertGreater(26 ** len(window.code), 2 ** 75)
+        self.assertNotEqual(window.code, security.PairingWindow(Clock()).code)
+        self.assertRegex(window.shown(), "^[A-Z]{4}(-[A-Z]{4}){3}$")
+        self.assertEqual(window.shown().replace("-", ""), window.code)
+
+    def test_the_proof_and_the_key_are_the_ones_the_app_makes(self):
+        # The same values as PairCodeTest.java's: if they differ, no phone can pair.
+        secret = security.pair_secret("ABCDEFGHIJKLMNOP")
+        self.assertEqual(security.pair_mac(secret, self.SERVER, self.CLIENT, "the-public-key"),
+                         "d6663cb8f9a8c8b52040c748d699e65a23be80978b3ab18729d49cfc3b3d5e67")
+        self.assertEqual(security.frame_key(secret, self.SERVER, self.CLIENT).hex(),
+                         "451be864803ca3f2761dacab78bba3421dd6462f20b310501b42b3e3584402b5")
+
     def test_a_good_code_works_once(self):
         window = security.PairingWindow(Clock())
         code = window.code
-        self.assertEqual(len(code), 8)
-        self.assertTrue(window.attempt(code))
+        self.assertEqual(self.attempt(window, code), security.pair_secret(code))
         self.assertFalse(window.open())
-        self.assertFalse(window.attempt(code))
+        self.assertIsNone(self.attempt(window, code))
 
     def test_it_closes_after_a_few_wrong_tries(self):
         window = security.PairingWindow(Clock())
-        code = window.code
         for _ in range(security.PAIR_TRIES):
-            self.assertFalse(window.attempt("00000000x"))
-        self.assertFalse(window.attempt(code))
+            self.assertIsNone(self.attempt(window, "WRONGWRONGWRONGW"))
+        self.assertIsNone(self.attempt(window, window.code))
 
     def test_it_expires(self):
         clock = Clock()
         window = security.PairingWindow(clock)
         clock.now += security.PAIR_SECONDS + 1
-        self.assertFalse(window.attempt(window.code))
+        self.assertIsNone(self.attempt(window, window.code))
 
-    def test_a_code_of_the_wrong_type_counts_as_wrong(self):
+    def test_a_proof_for_another_key_or_connection_or_of_the_wrong_type_counts_as_wrong(self):
         window = security.PairingWindow(Clock())
-        self.assertFalse(window.attempt(None))
-        self.assertFalse(window.attempt(12345678))
+        mac = security.pair_mac(security.pair_secret(window.code), self.SERVER, self.CLIENT, "key")
+        for given in ((self.SERVER, self.CLIENT, "another", mac), (self.CLIENT, self.CLIENT, "key", mac),
+                      (self.SERVER, self.SERVER, "key", mac), (self.SERVER, None, "key", mac), (self.SERVER, self.CLIENT, "key", None),
+                      (self.SERVER, self.CLIENT, "key", 12345678), (self.SERVER, self.CLIENT, "key", "")):
+            window.tries = 0
+            self.assertIsNone(window.attempt(*given), given)
+            self.assertEqual(window.tries, 1)
+        self.assertTrue(window.attempt(self.SERVER, self.CLIENT, "key", mac))
 
 
 class FailureLimiterTest(unittest.TestCase):

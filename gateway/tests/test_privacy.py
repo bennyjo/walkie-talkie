@@ -22,6 +22,9 @@ class ManifestTest(unittest.TestCase):
     def test_nothing_from_the_app_goes_to_a_cloud_backup(self):
         self.assertEqual(self.manifest.find("application").get(ANDROID + "allowBackup"), "false")
 
+    def test_no_other_app_can_record_the_replies(self):
+        self.assertEqual(self.manifest.find("application").get(ANDROID + "allowAudioPlaybackCapture"), "false")
+
 
 if __name__ == "__main__":
     unittest.main()

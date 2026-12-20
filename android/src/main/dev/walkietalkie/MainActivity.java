@@ -273,7 +273,7 @@ public class MainActivity extends Activity {
         pairHeadline = ui.display("Pair with your Mac");
         content.addView(pairHeadline, ui.below(Ui.SPACE_XXL + Ui.SPACE_S));
         content.addView(ui.muted("On your Mac, run the setup command and press Enter, or start the gateway with --pair. It shows the Mac's address "
-                + "and an 8-digit code that works once, for two minutes."), ui.below(Ui.SPACE_M));
+                + "and a 16-letter code that works once, for two minutes."), ui.below(Ui.SPACE_M));
 
         LinearLayout card = ui.card();
         card.setPadding(ui.dp(Ui.SPACE_L), ui.dp(Ui.SPACE_L), ui.dp(Ui.SPACE_L), ui.dp(Ui.SPACE_L + 4));
@@ -283,7 +283,8 @@ public class MainActivity extends Activity {
         card.addView(addressField, ui.below(Ui.SPACE_S));
         TextView codeLabel = ui.label("Pairing code");
         card.addView(codeLabel, ui.below(Ui.SPACE_L + 4));
-        codeField = ui.field("8 digits", InputType.TYPE_CLASS_NUMBER);
+        codeField = ui.field("16 letters", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         card.addView(codeField, ui.below(Ui.SPACE_S));
         content.addView(card, ui.below(Ui.SPACE_XL));
 
@@ -559,9 +560,14 @@ public class MainActivity extends Activity {
 
     private void pair() {
         String address = addressField.getText().toString().trim();
-        String code = codeField.getText().toString().trim();
+        String code = PairCode.clean(codeField.getText().toString());
         if (!Pairing.allowedAddress(address)) {
             pairMessage.setText("That isn't a Tailscale address. It starts with 100.");
+            render();
+            return;
+        }
+        if (code == null) {
+            pairMessage.setText("The code is 16 letters. If your Mac shows 8 digits, update the gateway first.");
             render();
             return;
         }
@@ -892,7 +898,10 @@ public class MainActivity extends Activity {
         void with(String signature);
     }
 
-    /** A strong fingerprint unlocks the hardware key for one signature over exactly these words. No PIN instead. */
+    /**
+     * A strong biometric unlocks the hardware key for one signature over exactly these words: a fingerprint, or
+     * a face where Android rates the phone's face unlock as strong. No PIN instead.
+     */
     private void fingerprint(String title, String description, String words, Signed then) {
         fingerprint(title, description, words, then, null);
     }

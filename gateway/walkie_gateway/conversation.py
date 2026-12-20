@@ -26,7 +26,8 @@ everything at once, and a reply waits while you're mid-message, pauses included.
 
 A lone "pause" stops listening, and that survives a dropped connection, a new run of
 the app, and a restart. While paused, what's heard is only checked for a lone "go",
-"play", or "start": no prompt, no talk-over, and no lesson for the phone. A running
+"play", or "start", which the speaker check below can refuse: no prompt, no talk-over,
+and no lesson for the phone. A running
 turn carries on, and its reply plays. Over a reply, either word is too short to count
 as talking over it, so it's read when its hold settles, if it's as loud as the owner
 and isn't a word that just played. The transcriber often misses so short a word over
@@ -47,8 +48,8 @@ can't choose a session.
 
 A front-desk session relays another session's replies here, to be spoken word for
 word. Any of them can be a read-back that asks for a yes, and only this code hears
-that yes, so no model decides what it means. A read-back never says the word yes,
-so its own echo can't be one. A yes counts whenever it comes, if no other message
+that yes, so no model decides what it means. A reply that says the word yes can't
+take one, because its own echo could be that yes. A yes counts whenever it comes, if no other message
 comes first, after a reply with nothing left out has played through, and within
 READBACK_SECONDS. A spoken yes alone confirms nothing: the app then shows the
 words you heard, and only a fingerprint there files the confirmation for the
@@ -67,7 +68,7 @@ session goes through as an ordinary prompt. Tapping another session in the app's
 list asks for the same fingerprint, with no spoken notice, since the app is open.
 
 With a voiceprint enrolled, each message is scored against it, beside its transcription.
-Anything that grants, such as a prompt, a yes, or "type it", has to score at least the
+Anything that grants, such as a prompt, a yes, "type it", or a "go" while paused, has to score at least the
 threshold for its length, because short speech scores lower for everyone. The words that
 only stop or decline ("cancel", "no", "pause") aren't checked, so they work in any wind,
 and neither is a switch, which the fingerprint gates. In shadow mode, the default, the
@@ -128,6 +129,9 @@ METRICS_WAIT_SECONDS = 15
 PRUNE_SECONDS = 5
 PHONE_LOST_SECONDS = 120    # the phone has been gone this long: its run ends, so nothing stays connected
 IDLE_SECONDS = 30 * 60      # nothing said or heard for this long: the run ends
+# The longest a run lasts, in case the phone and the mod, which both stop at four hours, don't. Their clocks start
+# within moments of this one, so the extra minute means it never cuts a call before they do.
+MAX_RUN_SECONDS = 4 * 60 * 60 + 60
 SAVE_SECONDS = 1.0          # how often a saved call's sound goes to the disk
 SAVING_REPEAT_SECONDS = 5   # a notice about saving that was cut off comes again after this much quiet, or the next message
 SAVED_AHEAD_FRAMES = 15 * 60 * 50  # a saved call keeps speech unencoded until it plays: more than 15 minutes waiting ends the saving
@@ -161,6 +165,7 @@ SESSION_GONE = Notice("session-gone", "That session has gone. Tap another in the
 CONNECTED = "You're talking to %s."  # never logged: it holds a folder's name
 SESSION_CLOSED = Notice("session-closed", "That session ended the call. Tap it in the app to connect again.")
 IDLE_ENDED = Notice("idle-ended", "Nothing was said for 30 minutes, so I ended the call.")
+LIMIT_ENDED = Notice("limit-ended", "This call reached four hours, so I ended it.")
 HUNG_UP = Notice("hung-up", "Hanging up.")
 VOICE_REFUSED = Notice("voice-refused", "Didn't catch your voice. Say it again.")
 CANCELLED = Notice("cancelled", "Cancelled.")
@@ -332,6 +337,7 @@ class Conversation:
         self.readback = None        # the relayed reply a yes would answer
         self.confirming = None      # (nonce, read-back or Switch, expiry): waiting for a fingerprint in the app
         self.active_at = clock()    # the last time anything was said or heard
+        self.run_started = None     # when a fingerprint started this run: a switch doesn't start it again
         self.lost_at = None         # when the phone went, while an approved run waits for it
         self.sounding_relay = None  # the relayed reply whose audio went out last, until it has played through
         self.held_relays = None     # after a tap, the replies waiting for the response to your next message
@@ -436,6 +442,7 @@ class Conversation:
 
     def phone_approved(self, grant):
         """A fingerprint started a call."""
+        self.run_started = self.clock()
         self._take_grant(grant)
         self._start_saving()
 
@@ -637,10 +644,13 @@ class Conversation:
             self._release_hold()
 
     async def _check_word(self, hold):
+        audio, seconds, score = np.concatenate(self.detector.audio), len(self.detector.speech_levels) * SECONDS, None
         try:
-            text = await self._transcribe(np.concatenate(self.detector.audio))
+            text = await self._transcribe(audio)
         except (RuntimeError, ValueError):
             return  # the gateway is stopping
+        if self.speaker and self.paused and kind(text) == "resume":
+            score = await self._score_voice(audio)
         if hold is not self.hold:
             return
         if not self._hold_settled():
@@ -649,8 +659,11 @@ class Conversation:
         self.detector.reset()
         self._release_hold()
         wanted = "resume" if self.paused else "pause"
-        if kind(text) == wanted and not self._repeats_played(spoken_words(text)[0], hold):
-            self._set_paused(not self.paused)
+        if kind(text) != wanted or self._repeats_played(spoken_words(text)[0], hold):
+            return
+        if wanted == "resume" and self._voice_refused(wanted, text, score, seconds):
+            return
+        self._set_paused(not self.paused)
 
     def _is_owner(self, text, hold):
         if kind(text) in ("noise", "pause"):  # a lone "pause" stops no turn, so it waits to see if more follows
@@ -737,7 +750,7 @@ class Conversation:
             self._end_run("hangup", HUNG_UP)
             return
         if self.paused:
-            if what == "resume":
+            if what == "resume" and not self._voice_refused(what, text, voice_score, speech_seconds):
                 self._set_paused(False)
             return
         if what == "noise":
@@ -1056,8 +1069,9 @@ class Conversation:
         """A reply from the session doing the work. No model stands between it and your ears."""
         speech = SpeechFilter()
         units = speech.feed(text + "\n") + speech.finish()
-        whole = speech.spoke and not speech.truncated and LEFT_OUT not in " ".join(units).lower()
-        relayed = Relayed(note, units, whole)
+        spoken = " ".join(units)
+        whole = speech.spoke and not speech.truncated and LEFT_OUT not in spoken.lower()
+        relayed = Relayed(note, units, whole and "yes" not in words_of(spoken))     # its echo could be the yes
         if self.held_relays is None:
             self._queue_relay(relayed)
         else:
@@ -1168,7 +1182,8 @@ class Conversation:
         self.sessions_changed()
 
     def _check_run(self):
-        """A run nobody is using ends: the phone has gone, or nothing has been said or heard for a long time."""
+        """A run nobody is using ends: the phone has gone, or nothing has been said or heard for a long time.
+        So does one that has reached the longest a run may last."""
         now = self.clock()
         if self.confirming and now > self.confirming[2]:
             self._drop_confirm()
@@ -1187,6 +1202,9 @@ class Conversation:
         elif now - self.active_at > IDLE_SECONDS:
             log.info("nothing was said, so the run ended")
             self._end_run("idle", IDLE_ENDED)
+        elif self.run_started is not None and now - self.run_started > MAX_RUN_SECONDS:
+            log.info("the run reached its limit, so it ended")
+            self._end_run("limit", LIMIT_ENDED)
 
     # --- saving the call -----------------------------------------------------------
 

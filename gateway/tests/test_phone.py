@@ -1,9 +1,12 @@
 """The phone's connection, over a real socket on loopback, against a stand-in conversation."""
 import asyncio
 import base64
+import contextlib
+import io
 import json
 import os
 import tempfile
+import time
 import unittest
 
 from walkie_gateway import phone as phone_module
@@ -678,14 +681,17 @@ class PairingTest(unittest.IsolatedAsyncioTestCase):
         await self.server.stop()
         self.folder.cleanup()
 
-    async def pair(self, code, key=KEY.public):
-        phone = await Phone(self.port).connect()
-        phone.writer.write(control({"t": "pair", "code": code, "key": key}))
-        await phone.writer.drain()
+    async def pair(self, code, key=KEY.public, port=None):
+        """What the app does with the code typed into it. None means that it refused, or was refused, and saved nothing."""
+        phone = await Phone(port or self.port).connect()
+        client_nonce, secret = security.new_nonce(), security.pair_secret(code)
+        phone.writer.write(control({"t": "pair-proof", "nonce": client_nonce, "key": key, "mac": security.pair_mac(
+            secret, phone.server_nonce, client_nonce, key or "")}))
+        phone.seal = security.Seal(security.frame_key(secret, phone.server_nonce, client_nonce), security.PHONE_TO_GATEWAY)
         try:
-            kind, payload = await asyncio.wait_for(read_frame(phone.reader), 2)
-            return json.loads(payload)
-        except asyncio.IncompleteReadError:
+            await phone.writer.drain()
+            return json.loads((await phone.read())[1])
+        except (asyncio.IncompleteReadError, ConnectionError, ValueError, security.SecurityError):
             return None
         finally:
             phone.close()
@@ -708,21 +714,165 @@ class PairingTest(unittest.IsolatedAsyncioTestCase):
     async def test_wrong_codes_get_nothing_and_close_the_window(self):
         code = self.pairing.code
         for _ in range(security.PAIR_TRIES):
-            self.assertIsNone(await self.pair("0"))
+            self.assertIsNone(await self.pair("WRONGWRONGWRONGW"))
         reader, writer = await asyncio.open_connection("127.0.0.1", self.port)
         self.assertEqual(await asyncio.wait_for(reader.read(1), 2), b"")
         writer.close()
         self.assertFalse(self.store.paired)
-        self.assertFalse(self.pairing.attempt(code))
+        self.server.limiter = security.FailureLimiter()
+        self.server.store.address = "127.0.0.1"
+        self.assertIsNone(await self.pair(code))
 
     async def test_a_code_works_once(self):
         code = self.pairing.code
-        self.assertIsNotNone(await self.pair(code))
-        phone = await Phone(self.port, self.store.token).connect()
-        phone.writer.write(control({"t": "pair", "code": code, "key": KEY.public}))
-        await phone.writer.drain()
-        self.assertTrue(await phone.closed_by_server())
+        token = (await self.pair(code))["token"]
+        self.assertIsNone(await self.pair(code, PhoneKey().public))
+        self.assertEqual((self.store.token, self.store.key), (token, KEY.public))
+
+    async def test_an_old_app_never_pairs_even_with_the_right_code_and_the_mac_says_why(self):
+        shown = io.StringIO()
+        with contextlib.redirect_stdout(shown):
+            for _ in range(2):
+                phone = await Phone(self.port).connect()
+                phone.writer.write(control({"t": "pair", "code": self.pairing.code, "key": KEY.public}))
+                self.assertTrue(await phone.closed_by_server())
+                phone.close()
+        self.assertFalse(self.store.paired)
+        self.assertEqual(shown.getvalue().count("too old to pair"), 1)
+        self.assertIsNotNone(await self.pair(self.pairing.code))    # the code still works for the current app
+
+    async def test_a_phone_paired_before_codes_had_letters_logs_in_as_ever(self):
+        with open(self.store.path, "w") as f:
+            json.dump({"token": "ab" * 32, "address": "127.0.0.1", "key": KEY.public, "paired_at": time.time() - 86400}, f)
+        await self.server.stop()
+        self.server = PhoneServer(security.PhoneStore(self.folder.name), Recorder())
+        phone = await Phone(await self.server.start("127.0.0.1", 0), "ab" * 32).connect()
+        answer = await phone.login()
+        self.assertEqual((answer["mac"], answer["days"]), (phone.expected_proof, 29))
         phone.close()
+
+
+class Between:
+    """An attacker on the network while the phone pairs: the phone reaches it, and it reaches the gateway.
+
+    It sees every frame, and to_gateway and to_phone can change, drop, or replace each one.
+    """
+
+    def __init__(self, gateway_port):
+        self.gateway_port = gateway_port
+        self.seen = []      # (kind, payload), both ways
+        self.to_gateway = self.to_phone = lambda kind, payload: (kind, payload)
+
+    async def start(self):
+        self.server = await asyncio.start_server(self._handle, "127.0.0.1", 0)
+        return self.server.sockets[0].getsockname()[1]
+
+    async def _handle(self, phone_reader, phone_writer):
+        reader, writer = await asyncio.open_connection("127.0.0.1", self.gateway_port)
+        await asyncio.gather(self._pass(reader, phone_writer, lambda *f: self.to_phone(*f)),
+                             self._pass(phone_reader, writer, lambda *f: self.to_gateway(*f)))
+
+    async def _pass(self, reader, writer, change):
+        with contextlib.suppress(asyncio.IncompleteReadError, ConnectionError):
+            while True:
+                kind, payload = await read_frame(reader)
+                self.seen.append((kind, payload))
+                changed = change(kind, payload)
+                if changed:
+                    writer.write(frame(*changed))
+                    await writer.drain()
+        writer.close()
+
+    async def send(self, message):
+        """A connection of its own to the gateway. Returns what came back, or None."""
+        reader, writer = await asyncio.open_connection("127.0.0.1", self.gateway_port)
+        try:
+            await read_frame(reader)
+            writer.write(control(message))
+            return await asyncio.wait_for(read_frame(reader), 2)
+        except (asyncio.IncompleteReadError, ConnectionError):
+            return None
+        finally:
+            writer.close()
+
+
+class PairingUnderAttackTest(PairingTest):
+    """Pairing through an attacker who controls the network. Every PairingTest passes through it untouched too."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.between = Between(self.port)
+        self.middle = await self.between.start()
+        self.evil = PhoneKey()
+
+    async def asyncTearDown(self):
+        self.between.server.close()
+        await super().asyncTearDown()
+
+    async def pair(self, code, key=KEY.public, port=None):
+        return await super().pair(code, key, port or self.middle)
+
+    def sent_by_phone(self):
+        return next(json.loads(payload) for kind, payload in self.between.seen if kind == CONTROL and b"pair-proof" in payload)
+
+    async def test_listening_gets_neither_the_code_nor_the_token(self):
+        code = self.pairing.code
+        token = (await self.pair(code))["token"]
+        wire = b"".join(payload for _, payload in self.between.seen)
+        for secret in (code, security.pair_secret(code), token):
+            self.assertNotIn(secret.encode(), wire)
+            self.assertNotIn(secret.encode().hex().encode(), wire)
+        self.assertEqual([kind for kind, _ in self.between.seen], [CONTROL, CONTROL, SEALED])
+
+    async def test_a_swapped_key_pairs_nobody(self):
+        self.between.to_gateway = lambda kind, payload: (kind, json.dumps({**json.loads(payload), "key": self.evil.public}).encode())
+        self.assertIsNone(await self.pair(self.pairing.code))
+        self.assertFalse(self.store.paired)
+        self.assertFalse(os.path.exists(self.store.key_path))
+
+    async def test_changed_nonces_pair_nobody(self):
+        self.between.to_phone = lambda kind, payload: (kind, json.dumps({"t": "challenge", "nonce": "5" * 32}).encode())
+        self.assertIsNone(await self.pair(self.pairing.code))
+        self.assertFalse(self.store.paired)
+
+    async def test_a_recorded_proof_is_worthless_on_the_attackers_own_connection(self):
+        self.between.to_gateway = lambda kind, payload: None    # the phone's proof never arrives, so the code is still good
+        phone = asyncio.ensure_future(self.pair(self.pairing.code))
+        while not any(b"pair-proof" in payload for _, payload in self.between.seen):
+            await asyncio.sleep(0.01)
+        proof = self.sent_by_phone()
+        self.assertIsNone(await self.between.send(proof))
+        self.assertIsNone(await self.between.send({**proof, "key": self.evil.public}))
+        self.assertFalse(self.store.paired)
+        phone.cancel()
+
+    async def test_the_attackers_own_answer_is_refused_by_the_phone(self):
+        theirs = {"t": "paired", "token": "ee" * 32}
+        guess = security.Seal(security.frame_key(security.pair_secret("GUESSGUESSGUESSG"), "1" * 32, "2" * 32), security.GATEWAY_TO_PHONE)
+        for answer in (control(theirs), sealed(guess, control(theirs))):
+            with self.subTest(kind=answer[4]):
+                self.between.to_phone = lambda kind, payload, answer=answer: (
+                    (kind, payload) if kind == CONTROL else (answer[4], answer[HEADER.size:]))
+                self.pairing = self.server.pairing = security.PairingWindow()
+                self.assertIsNone(await self.pair(self.pairing.code))
+
+    async def test_a_changed_answer_leaves_a_pairing_nobody_can_use(self):
+        self.between.to_phone = lambda kind, payload: (kind, payload if kind == CONTROL else payload[:-1] + bytes([payload[-1] ^ 1]))
+        self.assertIsNone(await self.pair(self.pairing.code))   # the phone saved nothing
+        self.assertEqual(self.store.key, KEY.public)            # and the gateway trusts only the phone's own key
+        self.assertNotIn(self.store.token.encode(), b"".join(payload for _, payload in self.between.seen))
+        self.server.pairing = self.pairing = security.PairingWindow()
+        self.between.to_phone = lambda kind, payload: (kind, payload)
+        self.assertEqual((await self.pair(self.pairing.code))["token"], self.store.token)   # pairing again replaces it
+
+    async def test_talking_the_phone_down_to_the_old_exchange_gets_nothing(self):
+        def old(kind, payload):
+            proof = json.loads(payload)
+            return kind, json.dumps({"t": "pair", "code": proof["mac"], "key": self.evil.public}).encode()
+        self.between.to_gateway = old
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertIsNone(await self.pair(self.pairing.code))
+        self.assertFalse(self.store.paired)
 
 
 class WriteBufferTest(unittest.IsolatedAsyncioTestCase):

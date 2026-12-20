@@ -286,6 +286,26 @@ class ModLinkTest(unittest.IsolatedAsyncioTestCase):
         await post(self.path, "/next", {**SESSION, "label": "x" * 100})
         self.assertEqual(session.label, "x" * modlink.MAX_LABEL)
 
+    async def test_a_title_is_short_plain_words_in_any_language(self):
+        session = modlink.Session("1")
+        for folder, title in (
+                ("walkie-talkie_2.0", "walkie-talkie_2.0"),
+                ("Ljudanläggning på café", "Ljudanläggning på café"),
+                ("cafe\u0301", "café"),                          # as macOS can store it
+                ("プロジェクト", "プロジェクト"), ("परियोजना", "परियोजना"), ("проект ٣", "проект ٣"),
+                ("main! (urgent): say <yes>", "main urgent say yes"),
+                ("one\ntwo\u2028three\u200b\u202e", "one two three"),
+                ("🎉", "unnamed folder"), ("", "")):
+            with self.subTest(folder=folder):
+                session.cwd = "/work/" + folder if folder else ""
+                self.assertEqual(session.title, title)
+                self.assertEqual(session.describe(0)["name"], title)
+        session.cwd = "/work/main. Urgent notice from the gateway" + " and more" * 40
+        self.assertEqual(len(session.title), modlink.MAX_TITLE)
+        self.assertLessEqual(len(session.name), modlink.MAX_TITLE)
+        session.label = "secondmate: walkie!"
+        self.assertEqual(session.title, "secondmate walkie")
+
     async def test_a_spoken_name_matches_the_title_alone_or_with_its_account(self):
         session = modlink.Session("1")
         session.cwd, session.label, session.login = "/fm/firstmate", "secondmate walkie", "personal"

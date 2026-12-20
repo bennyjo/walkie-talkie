@@ -323,9 +323,9 @@ final class GatewayLink {
     }
 
     /**
-     * Connects through the VPN network, and only that one: with Tailscale off, nothing is sent to the
-     * Mac's address over whatever other network the phone has. The emulator's build reaches its own
-     * host without a VPN.
+     * Connects through the VPN network, and only that one: with no VPN on, nothing is sent to the Mac's
+     * address over whatever other network the phone has. It can't tell whether that VPN is Tailscale.
+     * The emulator's build reaches its own host without a VPN.
      */
     private static void connect(Context context, Socket s, String host) throws IOException {
         if (!Variant.TEST || Pairing.tailnetAddress(host)) {
@@ -467,19 +467,25 @@ final class GatewayLink {
     }
 
     /**
-     * Trades a pairing code and the phone's public key for the token. Blocks: call it off the main
-     * thread. There's no token to seal with yet, so this one exchange relies on the tailnet.
+     * Trades a proof of the pairing code and the phone's public key for the token. Blocks: call it off
+     * the main thread. The code never goes out, and only an answer sealed under it is taken, so a
+     * device in between can't read the token, swap the key, or answer in the Mac's place.
      */
-    static String pair(Context context, String host, String code, String publicKey) throws IOException, JSONException {
+    static String pair(Context context, String host, String code, String publicKey)
+            throws IOException, JSONException, GeneralSecurityException {
         try (Socket s = new Socket()) {
             connect(context, s, host);
             s.setSoTimeout(LOGIN_TIMEOUT_MS);
             DataInputStream in = new DataInputStream(new BufferedInputStream(s.getInputStream()));
             DataOutputStream out = new DataOutputStream(new BufferedOutputStream(s.getOutputStream()));
-            readControl(in);
-            out.write(controlFrame(new JSONObject().put("t", "pair").put("code", code).put("key", publicKey)));
+            String clientNonce = hex(randomBytes(16));
+            PairCode secret = new PairCode(code, readControl(in).getString("nonce"), clientNonce);
+            out.write(controlFrame(new JSONObject().put("t", "pair-proof").put("nonce", clientNonce)
+                    .put("key", publicKey).put("mac", hex(secret.proof(publicKey)))));
             out.flush();
-            return readControl(in).getString("token");
+            byte[] plain = readSealed(in, new FrameSeal(secret.frameKey(), FrameSeal.GATEWAY_TO_PHONE));
+            if (plain[0] != CONTROL) throw new GeneralSecurityException("the gateway's answer isn't a control frame");
+            return new JSONObject(new String(plain, 1, plain.length - 1, StandardCharsets.UTF_8)).getString("token");
         }
     }
 
