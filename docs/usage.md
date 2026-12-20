@@ -143,7 +143,7 @@ uv run --project gateway walkie-gateway save-calls on
 
 Use `save-calls off` to turn it off, and `save-calls` alone to see which it is. The gateway reads the setting as each call starts, with no restart, and keeps it until you change it. A call that's on when you change it stays as it started. If you started the gateway with `--state` or `WALKIE_TALKIE_STATE`, give this command the same folder. No app update is needed.
 
-While it's on, you hear "This call is being saved on your Mac." near the start of every call. If a tap or your voice cuts the notice off, it comes again. A switch to another session stays in the same saved call.
+While it's on, you hear "This call is being saved on your Mac." near the start of every call. If a tap or your voice cuts the notice off, it comes again after your next message, or after about five quiet seconds. With no headphones, and replies not set to play on the phone's speaker, the phone plays none of the gateway's notices, so you don't hear this one, and the call is still saved. The app's screen doesn't show it either. See [Speaker replies](#speaker-replies). A switch to another session stays in the same saved call.
 
 Each call gets its own folder, named by the date and time it started, in `~/.local/state/walkie-talkie/calls/`:
 
@@ -158,7 +158,9 @@ The files are unencrypted, and they can hold the voices of people near you. Noth
 
 ### When saving stops early
 
-A call carries on if saving it fails. Saving stops when the disk has less than 1 GB free, when a write fails or the disk can't keep up, or when more than 15 minutes of speech is waiting to play. You then hear "I've stopped saving this call. The call carries on." The files keep what was saved until then, and the gateway's log says why it stopped. If the gateway is killed during a call, the files still play, without the last few seconds.
+A call carries on if saving it fails. Saving stops when the disk has less than 1 GB free, when a write fails or the disk can't keep up, or when more than 15 minutes of speech is waiting to play. You then hear "I've stopped saving this call. The call carries on.", ahead of any reply that's waiting. The gateway's log says why it stopped. If a write fails as the call ends, only the log says so.
+
+The files keep what was saved until then, and still play. The same goes if the gateway is killed during a call. Either way, `mic.wav` is silent for about its last 13 seconds, because the gateway waits that long to see where each sound belongs, and `replies.wav` can be missing its last second.
 
 ### How the tracks differ from what you heard
 
@@ -171,7 +173,9 @@ The gateway writes `replies.wav` from its own clock, and it can't hear your earb
 - **When the phone can't play replies,** such as with no headphones connected, the track still has them.
 - **The track ends when the call does,** so a last notice, such as "Hanging up.", isn't in it.
 
-In `mic.wav`, sound is placed by when the phone captured it, plus the shortest delay of the network around then. That corrects for the difference between the phone's clock and the Mac's in steps of about 0.05 seconds, so the track doesn't drift over a long call. Such a step can click.
+In `mic.wav`, sound is placed by when the phone captured it, plus the shortest delay of the network around then. That corrects for the difference between the phone's clock and the Mac's in steps of about 0.05 seconds, so the track doesn't drift over a long call. Such a step can click. If the network gets slower and stays slower for more than about 12 seconds, the step is as large as the added delay: the track is late by that much until the network recovers, and then it loses about as much speech.
+
+If the Mac sleeps during a call, the tracks don't count the time it slept, so what comes after no longer lines up with a camera that kept filming. A few seconds of the mic from around the sleep can be lost or in the wrong place. The gateway keeps the Mac from sleeping by itself, but closing the lid or choosing Sleep still does it, so keep the lid open.
 
 ## Turn off the thinking word
 

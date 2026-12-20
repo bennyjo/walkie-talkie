@@ -18,7 +18,7 @@ from unittest import mock
 import numpy as np
 from walkie_gateway import __main__ as commands
 from walkie_gateway import conversation as module
-from walkie_gateway import recording
+from walkie_gateway import recording, turns
 from walkie_gateway.conversation import CONNECTED, SAVING, SAVING_STOPPED, Conversation
 from walkie_gateway.speech import DEFAULT_VOICE, OPUS_FRAME, VOICE_RATE
 
@@ -245,7 +245,7 @@ class RecorderTest(unittest.TestCase):
             self.assertEqual(mode(path), 0o600)
 
     def test_the_files_play_after_every_write_without_an_end(self):
-        for second in range(1, 8):
+        for second in range(1, 17):
             self.speak(1)
             self.recorder.save()
             mic, _ = self.files()
@@ -263,7 +263,7 @@ class RecorderTest(unittest.TestCase):
         self.assertEqual(len(self.files()[0]), before)
 
     def test_a_failed_write_ends_the_saving_and_keeps_what_came_before(self):
-        self.speak(5)
+        self.speak(15)
         self.recorder.save()
         before = len(self.files()[0])
         self.speak(5)
@@ -281,6 +281,45 @@ class RecorderTest(unittest.TestCase):
         self.assertEqual(recording.why(failed.exception), "No space left on device")
         self.assertEqual(len(self.files()[0]), before)
         self.assertEqual(self.recorder.files.fds, [])
+
+    def test_a_write_that_failed_is_not_hidden_by_the_end_of_the_call(self):
+        self.speak(15)
+        with mock.patch.object(os, "pwrite", side_effect=OSError(errno.EIO, "Input/output error")):
+            self.recorder.save()
+        last = self.recorder.finish()
+        with self.assertLogs("walkie.recording", "INFO") as logs:
+            recording._log_finish(last)
+        self.assertIn("couldn't save the end of the call: Input/output error", "".join(logs.output))
+
+    def slow_network(self, lateness):
+        """A minute in which every packet is its own value, and comes this late, in order. The packets that went missing,
+        and how far the others are from where they were said."""
+        saved = start = self.clock.now
+        for number in range(1, 3000):
+            said = number * FRAME
+            came = max(start + said + lateness(said), self.clock.now)
+            while saved + 1 <= came:
+                saved += 1
+                self.clock.now = saved
+                self.recorder.save()
+            self.clock.now = came
+            self.recorder.mic(number, np.full(MIC_FRAME, number, dtype=np.int16))
+        self.clock.now = start + 70
+        mic, _ = self.finish()
+        numbers, places = np.unique(mic, return_index=True)
+        numbers, places = numbers[1:], places[1:]  # without the silence
+        return 2999 - len(numbers), abs(places / MIC_RATE - (numbers - 1) * FRAME).max()
+
+    def test_a_network_that_is_slow_for_seconds_costs_no_speech(self):
+        for name, lateness in (
+                ("half a second more for 8 s", lambda said: 0.54 if 20 <= said < 28 else 0.04),
+                ("two seconds more for 10 s", lambda said: 2.04 if 20 <= said < 30 else 0.04),
+                ("8 s of nothing, then twice real time", lambda said: max(0.04, 8 - (said - 20) / 2) if said >= 20 else 0.04)):
+            with self.subTest(name):
+                self.setUp()
+                missing, error = self.slow_network(lateness)
+                self.assertEqual(missing, 0)
+                self.assertLess(error, 0.1)
 
     def test_saving_stops_before_the_disk_is_full(self):
         self.speak(5)
@@ -316,7 +355,7 @@ class RecorderTest(unittest.TestCase):
         phone_frame = FRAME / 1.0001
         silence = np.zeros(MIC_FRAME, dtype=np.int16)
         click, reply_click = silence.copy(), np.zeros(OPUS_FRAME, dtype=np.int16)
-        click[0] = reply_click[0] = 1000
+        click[MIC_FRAME // 2] = reply_click[0] = 1000  # 10 ms into its packet
         due, free, saves = start, start, start
         for i in range(int(3600 / phone_frame)):
             captured = start + i * phone_frame
@@ -330,7 +369,7 @@ class RecorderTest(unittest.TestCase):
                 self.recorder.save()
             self.clock.now = free
             if i % 500 == 0:
-                said.append(captured - start)
+                said.append(captured - start + FRAME / 2)
                 played.append(free - start)
                 self.recorder.reply(free, reply_click)
             elif chance.random() < 0.01:
@@ -470,7 +509,16 @@ class SavedCallTest(unittest.IsolatedAsyncioTestCase):
             self.hang_up()
         self.assertEqual(len(self.calls()), 2)
 
-    async def test_the_notice_comes_again_until_it_has_been_heard(self):
+    def quickly(self):
+        """So these tests needn't sit through the quiet that ends a message, or that brings a notice back."""
+        for place, name, value in ((turns, "END_HOLD", 0.6), (turns, "THINKING_HOLD", 0.8),
+                                   (module, "SAVING_REPEAT_SECONDS", 0.6), (module, "SAVE_SECONDS", 0.05)):
+            patch = mock.patch.object(place, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    async def test_the_notice_comes_again_after_some_quiet_until_it_has_been_heard(self):
+        self.quickly()
         recording.turn(self.state, True)
         self.call()
         await asyncio.sleep(0.3)
@@ -478,11 +526,46 @@ class SavedCallTest(unittest.IsolatedAsyncioTestCase):
                     lambda: self.conversation._take_grant({"session": "8"})):
             self.said.clear()
             cut()
-            self.assertIn(SAVING, self.said)
+            self.assertNotIn(SAVING, self.said)  # whoever cut it is about to talk
+            await self.by_then(lambda: SAVING in self.said)
         await self.notices_played()
         self.said.clear()
         self.conversation.phone_message({"t": "tap", "gen": 0})
+        await asyncio.sleep(1)
         self.assertNotIn(SAVING, self.said)
+
+    async def test_the_notice_waits_while_the_owner_talks_and_follows_their_message(self):
+        self.quickly()
+        recording.turn(self.state, True)
+        self.call()
+        session = self.conversation.modlink.sessions["7"]
+        await asyncio.sleep(0.4)
+        self.conversation.phone_message({"t": "tap", "gen": 0})
+        self.said.clear()
+        await self.hear(QUIET, 0.2)
+        await self.hear(VOICE, 1.2)
+        self.assertEqual(self.said, [])
+        await self.hear(QUIET, 1.2)
+        (order,) = [order for order in session.orders if "submit" in order]
+        self.assertNotIn("unheard", order)
+        self.assertEqual(self.said, [SAVING])
+        await self.notices_played()
+        self.assertGreater(len(self.phone.speech), 0)
+
+    async def test_a_message_over_the_notice_is_not_marked_unheard(self):
+        self.quickly()
+        recording.turn(self.state, True)
+        self.conversation.owner_level = -100.0
+        self.call()
+        session = self.conversation.modlink.sessions["7"]
+        await self.by_then(self.conversation._sounding)
+        await self.hear(VOICE, 0.1)
+        self.hold()
+        await self.hear(VOICE, 1.2)
+        await self.hear(QUIET, 1.2)
+        (order,) = [order for order in session.orders if "submit" in order]
+        self.assertNotIn("unheard", order)
+        self.assertEqual(self.said[-1], SAVING)
 
     async def test_the_notice_comes_again_if_the_owner_talked_over_it(self):
         recording.turn(self.state, True)
@@ -491,8 +574,9 @@ class SavedCallTest(unittest.IsolatedAsyncioTestCase):
         self.hold()
         await asyncio.sleep(0.6)  # by now it would have ended
         self.said.clear()
+        self.quickly()
         self.conversation._talked_over("what you said", self.conversation.hold)
-        self.assertEqual(self.said, [SAVING])
+        await self.by_then(lambda: SAVING in self.said)
 
     async def test_a_switch_stays_one_saved_call(self):
         recording.turn(self.state, True)
@@ -556,8 +640,8 @@ class SavedCallTest(unittest.IsolatedAsyncioTestCase):
         self.conversation._set_paused(True)
         paused = self.conversation.clock() - self.conversation.recorder.start
         await self.hear(VOICE, 0.6)
-        self.conversation._set_paused(False)
         resumed = self.conversation.clock() - self.conversation.recorder.start
+        self.conversation._set_paused(False)
         await self.hear(VOICE, 0.3)
         self.hang_up()
         mic, _ = self.tracks()
@@ -573,12 +657,90 @@ class SavedCallTest(unittest.IsolatedAsyncioTestCase):
         self.hang_up()
         self.assertFalse(self.tracks()[0].any())
 
+    async def test_every_way_a_call_ends_finishes_its_files(self):
+        recording.turn(self.state, True)
+        conversation = self.conversation
+
+        def idle():
+            conversation.active_at = conversation.clock() - module.IDLE_SECONDS - 1
+            conversation._check_run()
+
+        def lost():
+            conversation.lost_at = conversation.clock() - module.PHONE_LOST_SECONDS - 1
+            self.phone.connected = False
+            conversation._check_run()
+            self.phone.connected = True
+
+        ends = {
+            "hang up": lambda: conversation._turn_finished("Hang up.", conversation.clock()),
+            "idle": idle,
+            "lost": lost,
+            "gone": lambda: conversation.mod_event(conversation.modlink.sessions["7"], {"kind": "bye"}),
+        }
+        for number, (name, end) in enumerate(ends.items(), 1):
+            with self.subTest(name):
+                self.call()
+                await self.hear(VOICE, 0.2)
+                conversation.detector.reset()
+                conversation._cut_speech()  # what's waiting to play counts as something said
+                conversation.saving.last = None
+                end()
+                self.assertFalse(self.phone.approved)
+                self.assertIsNone(conversation.recorder)
+                conversation.saving.last.result(5)
+                self.assertEqual(len(self.calls()), number)
+                self.assertTrue(read(os.path.join(self.calls()[-1], "mic.wav"))[1].any())
+
+    async def test_a_nearly_full_disk_stops_the_saving_and_the_next_call_can_be_saved(self):
+        self.quickly()
+        recording.turn(self.state, True)
+        nearly_full = mock.Mock(f_bavail=0, f_frsize=4096)
+        with mock.patch.object(os, "statvfs", return_value=nearly_full), \
+                self.assertLogs("walkie.conversation", "WARNING") as logs:
+            self.call()
+            await self.by_then(lambda: SAVING_STOPPED in self.said)
+        self.assertIn("the disk is nearly full", logs.output[0])
+        self.assertTrue(self.phone.approved)
+        self.assertFalse(any(task.done() for task in self.conversation.tasks))
+        self.hang_up_unsaved()
+        self.call()
+        await self.by_then(self.calls)
+        self.assertIsNotNone(self.conversation.recorder)
+
+    async def test_saving_that_stopped_is_said_ahead_of_a_reply_and_after_the_notice_playing(self):
+        recording.turn(self.state, True)
+        self.call()
+        await self.notices_played()
+        for _ in range(3):
+            self.conversation.say("word " * 40, None, DEFAULT_VOICE)
+        await self.by_then(lambda: len(self.conversation.frames) > 200)
+        self.conversation.last_mic = self.conversation.clock()
+        self.conversation.detector.talking = True  # nothing plays while the owner talks, so the order stands still
+        # A notice that names a session has no name in the frames, and mustn't be cut in two either.
+        named = [(b"named", None, False, [], None, None, None)] * 5
+        self.conversation.frames.extendleft(named)
+        self.conversation._stop_saving(recording.SavingError("a test"))
+        await self.by_then(lambda: any(frame[5] is SAVING_STOPPED for frame in self.conversation.frames))
+        waiting = list(dict.fromkeys((frame[2], frame[5]) for frame in self.conversation.frames))
+        self.assertEqual(waiting, [(False, None), (False, SAVING_STOPPED), (True, None)])
+        self.conversation.detector.reset()
+
+    async def test_saving_that_stops_at_once_never_says_it_is_on(self):
+        recording.turn(self.state, True)
+        self.call()
+        self.conversation._stop_saving(recording.SavingError("a test"))
+        await self.notices_played()
+        self.assertEqual(self.conversation.saving_notice, SAVING_STOPPED)
+        starts = sum(1 for control in self.phone.controls if control["t"] == "notice")
+        self.assertEqual(starts, 2)  # the session's name, and that saving stopped
+
     async def test_a_write_error_stops_the_saving_says_so_and_the_call_carries_on(self):
         recording.turn(self.state, True)
         with mock.patch.object(module, "SAVE_SECONDS", 0.05):
             self.call()
             await self.by_then(lambda: self.conversation.recorder.files.frames)  # the files are there, and hold something
-            with mock.patch.object(os, "pwrite", side_effect=OSError(errno.EIO, "Input/output error")), \
+            with mock.patch.object(os, "pwrite", side_effect=OSError(
+                    errno.EIO, "Input/output error", os.path.join(self.state, "calls", "mic.wav"))), \
                     self.assertLogs("walkie.conversation", "WARNING") as logs:
                 await self.by_then(lambda: self.conversation.recorder is None)
             self.assertIn(SAVING_STOPPED, self.said)
@@ -594,10 +756,12 @@ class SavedCallTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_folder_that_cannot_be_used_stops_the_saving_and_not_the_call(self):
         recording.turn(self.state, True)
-        os.symlink("/nowhere", os.path.join(self.state, "calls"))
-        with mock.patch.object(module, "SAVE_SECONDS", 0.05):
+        os.symlink(self.state, os.path.join(self.state, "calls"))
+        with mock.patch.object(module, "SAVE_SECONDS", 0.05), self.assertLogs("walkie.conversation", "WARNING") as logs:
             self.call()
             await self.by_then(lambda: SAVING_STOPPED in self.said)
+        self.assertIn("isn't a folder of your own", logs.output[0])
+        self.assertNotIn(self.state, logs.output[0])
         self.assertTrue(self.phone.approved)
         self.assertIsNone(self.conversation.recorder)
 

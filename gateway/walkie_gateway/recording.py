@@ -8,7 +8,7 @@ take it back.
 
 The mic's place comes from the phone's numbering, which counts every 20 ms, sent or not. How far the
 phone's count is behind the gateway's clock is the smallest delay of the packets that came in the next
-few seconds, because a late packet says nothing about when it was heard. So a burst after a dropped
+MIC_WAIT_SECONDS, because a late packet says nothing about when it was heard. So a burst after a dropped
 connection goes where it was said, and the two clocks' slow drift is taken out as it builds up.
 
 The event loop only sorts sound in memory. One worker does everything that touches the disk, and any
@@ -33,11 +33,13 @@ FRAME_SECONDS = 0.02
 MIC_FRAME = MIC_RATE // 50
 MIC, REPLIES = 0, 1
 TRACKS = (("mic.wav", MIC_RATE, MIC_FRAME), ("replies.wav", VOICE_RATE, OPUS_FRAME))
-MIC_WAIT_SECONDS = 3.0      # how long a mic packet waits for later ones to show how late it was
+# How long a mic packet waits for later ones to show how late it was: longer than the 10 s the phone keeps to resend.
+# A network that stays slow for longer than this looks like a clock that moved, and costs speech when it recovers.
+MIC_WAIT_SECONDS = 12.0
 MIC_ERROR_SECONDS = 0.05    # the mic's place moves only when it's off by more than this, because each move can click
 MAX_WAITING_BYTES = 5 << 20     # about a minute of both tracks: a disk slower than this ends the saving
 MIN_FREE_BYTES = 10 ** 9    # saving stops while the disk still has this much free
-STOP_WAIT_SECONDS = 5       # how long a stopping gateway waits for the last write
+STOP_WAIT_SECONDS = 5       # how long a stopping gateway waits here for the last write. Python still waits for the worker at exit
 HEADER_BYTES = 44
 
 
@@ -76,12 +78,12 @@ class CallFiles:
         self.folder = folder        # where each call gets its own
         self.fds = []
         self.frames = 0             # how long both files are
-        self.closed = False
+        self.error = None           # what ended the saving, for every write after it
 
     def write(self, pieces, frames, last=False):
         """Each piece is (track, first sample, samples). Then both files are this many frames long."""
-        if self.closed:
-            return
+        if self.error:
+            raise self.error
         try:
             space = os.statvfs(security.private_dir(self.folder))
             if space.f_bavail * space.f_frsize < MIN_FREE_BYTES:
@@ -91,7 +93,8 @@ class CallFiles:
             for track, position, samples in pieces:
                 self._write_at(self.fds[track], samples.astype("<i2").tobytes(), HEADER_BYTES + position * 2)
             self._set_length(frames)
-        except Exception:
+        except Exception as e:
+            self.error = e
             try:
                 self._set_length(self.frames)   # what was saved before stays playable, at one length
             except OSError:
@@ -102,7 +105,6 @@ class CallFiles:
             self.close()
 
     def close(self):
-        self.closed = True
         for fd in self.fds:
             os.close(fd)
         self.fds = []
@@ -252,8 +254,8 @@ class CallRecorder:
             if self.mic_offset is None or abs(offset - self.mic_offset) > MIC_ERROR_SECONDS * MIC_RATE:
                 self.mic_offset = offset
             position = self.mic_offset + (number - 1) * MIC_FRAME
-            if position >= round((listening_from - self.start) * MIC_RATE):
-                self._add(MIC, position, samples)
+            early = max(0, round((listening_from - self.start) * MIC_RATE) - position)  # from before listening started
+            self._add(MIC, position + early, samples[early:])
         del self.mic_packets[:placed]
 
 
@@ -284,6 +286,8 @@ class Saving:
 
 def why(error):
     """What stopped the saving, for the log: never a path."""
+    if isinstance(error, security.SecurityError):
+        return "the calls folder isn't a folder of your own"
     return str(error) if isinstance(error, SavingError) else getattr(error, "strerror", None) or type(error).__name__
 
 

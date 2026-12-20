@@ -82,7 +82,7 @@ every session, if there was one. A notice speaks in the voice of the session it'
 about none, in the default.
 
 With the owner's setting on, recording.py saves both sides of each call on the Mac, and a notice says
-so as the call starts, again if it was cut off, and when saving stops early. Only a command at the Mac
+so as the call starts, again later if it was cut off, and when saving stops early. Only a command at the Mac
 changes that setting.
 """
 import asyncio
@@ -129,6 +129,7 @@ PRUNE_SECONDS = 5
 PHONE_LOST_SECONDS = 120    # the phone has been gone this long: its run ends, so nothing stays connected
 IDLE_SECONDS = 30 * 60      # nothing said or heard for this long: the run ends
 SAVE_SECONDS = 1.0          # how often a saved call's sound goes to the disk
+SAVING_REPEAT_SECONDS = 5   # a notice about saving that was cut off comes again after this much quiet, or the next message
 SAVED_AHEAD_FRAMES = 15 * 60 * 50  # a saved call keeps speech unencoded until it plays: more than 15 minutes waiting ends the saving
 ENDED_AFTER_SECONDS = 6     # time to speak why a run ended, before the phone stops
 NOTICE_TONE_SECONDS = 0.18  # the phone's notice tone, which it plays in line with the speech, ahead of each notice
@@ -308,6 +309,7 @@ class Conversation:
         self.recorder = None        # this call's, while it's being saved
         self.saving_notice = None   # what was last said about saving, until it has been heard
         self.saving_notice_ends = 0.0  # when it's done playing: never, until all of it has gone out
+        self.saving_repeat_at = None  # when to say it again, after a cut
         self.state_notice = None    # the last state notice said, until something cuts it
         self.state_notice_ends = 0.0  # when it's done playing: never, until all of it has gone out
         self.reply_heard = False    # the last sound due was a reply's, not a notice's
@@ -382,6 +384,11 @@ class Conversation:
             self.say(LOST_PART)
         self.detector.reset()
         self.detector.skip_speech()
+
+    def _mid_message(self):
+        """A stall in the microphone isn't the end of a message: the words so far are kept, and the message
+        carries on when the audio does. Only what's waiting to play stops waiting for it."""
+        return self.detector.talking and self.clock() - self.last_mic <= MIC_STALE_SECONDS
 
     def _sounding(self):
         return bool(self.frames) or self.clock() < self.played_until + OUTPUT_DELAY_SECONDS
@@ -503,7 +510,7 @@ class Conversation:
         self.readback = None
         self.sounding_relay = None
         self.held_relays = None
-        self._repeat_saving_notice()
+        self._saving_notice_cut()
 
     def _cut_notices(self):
         """Replies waiting behind a notice stay, and they go out under the new generation."""
@@ -512,7 +519,7 @@ class Conversation:
         self.say_queue = collections.deque(unit for unit in self.say_queue if unit[2])
         if self.synthesizing and not self.synthesizing[2]:
             self.synthesizing = None
-        self._repeat_saving_notice()
+        self._saving_notice_cut()
 
     def _cut_sound(self, at_least=0):
         quiet_from = self.hold.at if self.hold else self.clock()  # the phone has been silent since then
@@ -789,6 +796,8 @@ class Conversation:
         self.cut_unheard = self.over_a_reply = False
         order = self._send_order(session, "submit", text, unheard, over_a_reply)
         self.prompt_metrics[order] = metrics
+        if self.saving_repeat_at is not None:
+            self._say_saving(self.saving_notice)
         asyncio.get_running_loop().call_later(ORDER_WAIT_SECONDS, self._check_order, order)
 
     def _voice_refused(self, what, text, score, seconds):
@@ -1188,7 +1197,8 @@ class Conversation:
             self._say_saving(SAVING)
 
     def _finish_saving(self):
-        recorder, self.recorder, self.saving_notice = self.recorder, None, None
+        recorder, self.recorder = self.recorder, None
+        self.saving_notice = self.saving_repeat_at = None
         if recorder:
             self.saving.finish_call(recorder)
 
@@ -1197,20 +1207,31 @@ class Conversation:
         log.warning("stopped saving the call: %s", recording.why(error))
         recorder, self.recorder = self.recorder, None
         recorder.abandon()
+        self._drop_unsent(lambda notice: notice is SAVING)  # it's no longer true
         self._say_saving(SAVING_STOPPED)
 
     def _say_saving(self, notice):
-        self.saving_notice, self.saving_notice_ends = notice, math.inf
+        self.saving_notice, self.saving_notice_ends, self.saving_repeat_at = notice, math.inf, None
         self.say(notice)
 
-    def _repeat_saving_notice(self):
-        """A cut mustn't hide that the call is being saved, or that it no longer is."""
+    def _saving_notice_cut(self):
+        """A cut mustn't hide that the call is being saved, or that it no longer is. But whoever cut it is about
+        to talk, and a notice would be in their way, and count as a reply they haven't heard."""
         if self.saving_notice:
+            self.saving_repeat_at = self.clock() + SAVING_REPEAT_SECONDS
+
+    def _check_saving_notice(self):
+        if self.saving_repeat_at is None:
+            return
+        if self._mid_message():
+            self.saving_repeat_at = self.clock() + SAVING_REPEAT_SECONDS
+        elif self.clock() >= self.saving_repeat_at:
             self._say_saving(self.saving_notice)
 
     async def _save_loop(self):
         while True:
             await asyncio.sleep(SAVE_SECONDS)
+            self._check_saving_notice()
             if self.recorder:
                 try:
                     self.recorder.save()
@@ -1229,14 +1250,20 @@ class Conversation:
             self._drop_unsent_state_notice()
             self.state_notice, self.state_notice_ends = text, math.inf
             self.say_queue.appendleft(unit)
+        elif text is SAVING_STOPPED:  # a whole reply can be waiting here too
+            self.say_queue.appendleft(unit)
         else:
             self.say_queue.append(unit)
         self.say_ready.set()
 
     def _drop_unsent_state_notice(self):
-        self.frames = collections.deque(frame for frame in self.frames if frame[5] not in STATE_NOTICES)
-        self.say_queue = collections.deque(unit for unit in self.say_queue if not is_state_notice(unit))
-        if self.synthesizing and is_state_notice(self.synthesizing):
+        self._drop_unsent(lambda notice: notice in STATE_NOTICES)
+
+    def _drop_unsent(self, wanted):
+        """Takes back the notices that match, as far as they haven't gone out. A reply's words are never one."""
+        self.frames = collections.deque(frame for frame in self.frames if not wanted(frame[5]))
+        self.say_queue = collections.deque(unit for unit in self.say_queue if unit[2] or not wanted(unit[0]))
+        if self.synthesizing and not self.synthesizing[2] and wanted(self.synthesizing[0]):
             self.synthesizing = None
 
     async def _speak_loop(self):
@@ -1283,6 +1310,9 @@ class Conversation:
                 made.insert(0, (NOTICE_TONE, None, False, [], None, notice, None))
             if notice in STATE_NOTICES:
                 self.frames.extendleft(reversed(made))
+            elif notice is SAVING_STOPPED:  # ahead of a reply, but never inside another notice
+                place = next((i for i, frame in enumerate(self.frames) if frame[2]), len(self.frames))
+                self.frames = collections.deque([*list(self.frames)[:place], *made, *list(self.frames)[place:]])
             else:
                 self.frames.extend(made)
             self.frames_ready.set()
@@ -1363,13 +1393,10 @@ class Conversation:
                 self.frames_ready.clear()
                 await self.frames_ready.wait()
             now = self.clock()
-            # A stall in the microphone isn't the end of a message: the words so far are kept, and the
-            # message carries on when the audio does. Only a reply stops waiting for it.
-            mid_message = self.detector.talking and now - self.last_mic <= MIC_STALE_SECONDS
             if self.hold and now - self.last_mic > MIC_STALE_SECONDS:
                 self.detector.reset()  # unconfirmed, so there's no message to keep
                 self._release_hold(heard=False)
-            if not mid_message and not self.hold and self.phone and self.phone.connected:
+            if not self._mid_message() and not self.hold and self.phone and self.phone.connected:
                 while self.frames and self.played_until - now < LEAD_SECONDS:
                     if isinstance(self.frames[0][0], Relayed):  # no sound: it marks where a relayed reply ends
                         packet = self.frames.popleft()[0]
