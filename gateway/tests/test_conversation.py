@@ -1295,7 +1295,7 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.choose()
         await self.hear(QUIET, 1.1)
         self.event(kind="turn-start", turnId="t")
-        self.conversation.frames.extend((b"reply:%d" % i, None, True, [], None, False) for i in range(int(seconds * 50)))
+        self.conversation.frames.extend((b"reply:%d" % i, None, True, [], None, None, None) for i in range(int(seconds * 50)))
         self.conversation.frames_ready.set()
         await self.settle(0.1)
 
@@ -1359,7 +1359,7 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         await self.settle(0.05)
         self.conversation.speech.transcribe = lambda audio: "The tests pass on the main branch."
         self.event(kind="turn-start", turnId="t")
-        self.conversation.frames.extend((b"reply:%d" % i, None, True, [], None, False) for i in range(1000))
+        self.conversation.frames.extend((b"reply:%d" % i, None, True, [], None, None, None) for i in range(1000))
         self.conversation.frames_ready.set()
         await self.settle(0.1)
         self.conversation.phone_message({"t": "hold", "id": 3})
@@ -1398,7 +1398,7 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.event(kind="turn-start", turnId="t")
         self.conversation.say(sentence, None, DEFAULT_VOICE)
         await self.settle(0.1)
-        self.conversation.frames.extend((b"reply:%d" % i, None, True, [], None, False) for i in range(1000))
+        self.conversation.frames.extend((b"reply:%d" % i, None, True, [], None, None, None) for i in range(1000))
         self.conversation.frames_ready.set()
         await self.settle(0.1)
 
@@ -1437,7 +1437,7 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.conversation.typing_offer = ("Fix the test.", self.conversation.clock() + 60)
         self.conversation.say(STOPPED_AT_KEYBOARD)
         await self.settle(0.1)
-        self.conversation.frames.extend((b"reply:%d" % i, None, False, [], None, False) for i in range(1000))
+        self.conversation.frames.extend((b"reply:%d" % i, None, False, [], None, None, None) for i in range(1000))
         self.conversation.frames_ready.set()
         await self.settle(0.1)
         self.assertEqual(await self.talk_over_with("Type it."), 1)
@@ -1677,7 +1677,7 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.messages_end_quickly()
         self.choose()
         await self.hear(QUIET, 1.1)
-        self.conversation.frames.extend((b"reply:%d" % i, None, True, [], None, False) for i in range(10))
+        self.conversation.frames.extend((b"reply:%d" % i, None, True, [], None, None, None) for i in range(10))
         self.conversation.frames_ready.set()
         await self.hear(QUIET, 0.3)
         self.assertFalse(self.conversation.frames)
@@ -2551,7 +2551,7 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.choose()
         self.finish_turn("Pause.")
         await self.settle(0.1)
-        self.conversation.frames.extend((b"%s:%d" % (module.PAUSED.encode(), i), None, False, [], None, True) for i in range(100, 150))
+        self.conversation.frames.extend((b"%s:%d" % (module.PAUSED.encode(), i), None, False, [], None, module.PAUSED, None) for i in range(100, 150))
         self.conversation.frames_ready.set()
         self.finish_turn("Go.")
         await self.settle(SPOKEN_SECONDS + module.LEAD_SECONDS + 0.3)
@@ -2956,7 +2956,7 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_choosing_another_session_cuts_the_old_ones_speech(self):
         self.choose()
-        self.conversation.frames.extend((b"old:%d" % i, None, False, [], None, False) for i in range(100))
+        self.conversation.frames.extend((b"old:%d" % i, None, False, [], None, None, None) for i in range(100))
         self.conversation.say("Old words.")
         gen_before = self.conversation.gen
         self.choose("8")

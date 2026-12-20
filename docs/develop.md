@@ -46,14 +46,15 @@ Each build's `versionCode` is the number of seconds since the start of 2025, so 
 | --- | --- |
 | `gateway/walkie_gateway/phone.py` | The phone's protocol, described at the top of the file, and login |
 | `gateway/walkie_gateway/modlink.py` | The mod's long poll and events |
-| `gateway/walkie_gateway/conversation.py` | Routing, the tap, talking over a reply, pausing, the voice, spoken notices, relayed replies, the spoken yes, the speaker check's decision, and when a call ends |
+| `gateway/walkie_gateway/conversation.py` | Routing, the tap, talking over a reply, pausing, the voice, spoken notices, relayed replies, the spoken yes, the speaker check's decision, the notices about a saved call, and when a call ends |
+| `gateway/walkie_gateway/recording.py` | Saving a call: the setting, where each piece of sound goes on the gateway's clock, and the two WAV files |
 | `gateway/walkie_gateway/turns.py` | Speech detection and end-of-speech detection |
 | `gateway/walkie_gateway/text.py` | What of a reply gets read aloud |
 | `gateway/walkie_gateway/speech.py` | Silero, Parakeet, Kokoro, Opus, CAM++ for the speaker check, and the pace from the talk file's front matter |
 | `gateway/walkie_gateway/voiceprint.py` | Enrolling the owner's voice at the Mac, and keeping the voiceprint |
 | `gateway/walkie_gateway/security.py` | Bind rules, the token, pairing, the phone's signatures, and the seal on every frame |
 | `gateway/walkie_gateway/update.py` | Building, checking, and staging the app's update |
-| `gateway/walkie_gateway/__main__.py` | The `setup`, `serve`, `update`, `install`, `revoke`, and `enroll` commands, and the gateway's restart on new code |
+| `gateway/walkie_gateway/__main__.py` | The `setup`, `serve`, `update`, `install`, `revoke`, `enroll`, and `save-calls` commands, and the gateway's restart on new code |
 | `gateway/walkie_gateway/front_desk.py` | The front desk's launcher and settings |
 | `gateway/tools/fake_phone.py` | Stands in for the phone, for testing on the Mac |
 | `gateway/tools/speaker_scores.py` | Summarizes the speaker check's scores from gateway logs, to set its thresholds |

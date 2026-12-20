@@ -1,6 +1,6 @@
 # Use Walkie Talkie
 
-This page covers a call from start to end, choosing a mic, updating the app, switching sessions, pausing, the speaker check, how the gateway decides a message has ended, the timing log, how it talks, and troubleshooting. Run its commands from the root of your clone of this repository.
+This page covers a call from start to end, choosing a mic, updating the app, switching sessions, pausing, saving calls, the speaker check, how the gateway decides a message has ended, the timing log, how it talks, and troubleshooting. Run its commands from the root of your clone of this repository.
 
 ## Start a call
 
@@ -115,7 +115,7 @@ The request in the app waits 2 minutes, then goes. If you tap **Not now**, the s
 
 ## Pause listening
 
-Pausing keeps a conversation with someone else out of the session. The mic stays on, so what's heard still reaches the Mac and is transcribed there to listen for the words that resume. None of it goes to the session or the log. Anyone's voice can resume: a lone "go" from someone nearby counts, so listen for "Listening."
+Pausing keeps a conversation with someone else out of the session. The mic stays on, so what's heard still reaches the Mac and is transcribed there to listen for the words that resume. None of it goes to the session, the log, or a [saved call](#save-your-calls). Anyone's voice can resume: a lone "go" from someone nearby counts, so listen for "Listening."
 
 If you don't hear "Paused." or "Listening.", the word was missed, so say it again. The transcriber can miss a word this short, or hear something else, and more often over a reply. If you say a second word before the first confirmation goes out, you hear only the second confirmation, so the last thing you hear is always the current state.
 
@@ -132,6 +132,46 @@ A read-back waiting for a yes ends when you pause, as it does for any other mess
 - **30 minutes paused:** speech heard while paused doesn't count as something said, so the call ends as it does after 30 minutes of silence.
 
 The app's screen doesn't show the pause: go by what you hear. No app update is needed.
+
+## Save your calls
+
+The gateway can save both sides of each call on the Mac, so you can add them to a video you filmed on a walk. It's off until you turn it on, in a terminal on the Mac:
+
+```sh
+uv run --project gateway walkie-gateway save-calls on
+```
+
+Use `save-calls off` to turn it off, and `save-calls` alone to see which it is. The gateway reads the setting as each call starts, with no restart, and keeps it until you change it. A call that's on when you change it stays as it started. If you started the gateway with `--state` or `WALKIE_TALKIE_STATE`, give this command the same folder. No app update is needed.
+
+While it's on, you hear "This call is being saved on your Mac." near the start of every call. If a tap or your voice cuts the notice off, it comes again. A switch to another session stays in the same saved call.
+
+Each call gets its own folder, named by the date and time it started, in `~/.local/state/walkie-talkie/calls/`:
+
+| File | What it holds |
+| --- | --- |
+| `mic.wav` | What your chosen mic sent, at 16 kHz. It's silent while you're [paused](#pause-listening), where audio was lost, and while the phone sends none |
+| `replies.wav` | The replies and the gateway's notices, at 24 kHz, at the moments they were due to play |
+
+Both files start at the same moment and have the same length, with silence filled in, so put both at the same point in your editor. If you move one, move the other by the same amount. The two files together take about 290 MB for each hour, silence included.
+
+The files are unencrypted, and they can hold the voices of people near you. Nothing uploads or deletes them, so delete the folders you don't need. See [Security](security.md#saved-calls).
+
+### When saving stops early
+
+A call carries on if saving it fails. Saving stops when the disk has less than 1 GB free, when a write fails or the disk can't keep up, or when more than 15 minutes of speech is waiting to play. You then hear "I've stopped saving this call. The call carries on." The files keep what was saved until then, and the gateway's log says why it stopped. If the gateway is killed during a call, the files still play, without the last few seconds.
+
+### How the tracks differ from what you heard
+
+The gateway writes `replies.wav` from its own clock, and it can't hear your earbuds. So the track can differ from what you heard:
+
+- **You hear each reply a little later than the track has it,** by the time the network and the earbuds take, which can be half a second or so.
+- **The phone's own sounds aren't in it:** the tap's tick, the warning tone, the rising tone before a notice, and its own sentences, such as "No USB mic, so I can't hear you." The rising tone leaves a short silence.
+- **When you tap or talk over a reply,** the phone goes quiet before the gateway knows, so the track can have a moment more than you heard. What was cut after that isn't in the track. When a paused reply carries on, you may have missed about a tenth of a second that the track has. If the gateway doesn't answer, the phone carries on by itself after 8 seconds.
+- **When the connection drops,** the track has the speech the gateway had just sent, at the time it was due. The phone may play it later, once it's back.
+- **When the phone can't play replies,** such as with no headphones connected, the track still has them.
+- **The track ends when the call does,** so a last notice, such as "Hanging up.", isn't in it.
+
+In `mic.wav`, sound is placed by when the phone captured it, plus the shortest delay of the network around then. That corrects for the difference between the phone's clock and the Mac's in steps of about 0.05 seconds, so the track doesn't drift over a long call. Such a step can click.
 
 ## Turn off the thinking word
 
@@ -293,6 +333,8 @@ You can also ask by voice. Say something like "talk slower from now on" or "keep
 | `Tailscale isn't connected on this Mac` | Open the Tailscale app, sign in with the account your phone uses, connect, and run the command again |
 | `Another program on this Mac already listens on ...` or `A gateway is already running` | A gateway is running in another terminal. Stop it there with Ctrl+C, then run the command again |
 | `Missing ... Run gateway/fetch-models.sh` | The speech models aren't downloaded yet |
+| `Saving calls can be turned on only in a terminal` | The command ran from a script or a session. Run `walkie-gateway save-calls on` in a terminal yourself |
+| "I've stopped saving this call" | The disk is nearly full, or a write failed. The gateway's log has a line that starts `stopped saving the call`, with the reason. Free some space, and the next call is saved again |
 | `Checksum mismatch for ...` | The download was damaged, or the file changed at its source. Nothing from it was installed. Run the command again. If it goes on, [open an issue](https://github.com/bennyjo/walkie-talkie/issues) |
 | Pairing says "That didn't work. Check the address, and that the code is still valid" | The code ran out after two minutes, was used, or was mistyped three times. For a new one, press Ctrl+C on the Mac and run the same command again. If a fresh code fails too, check the address, turn off any other VPN on the phone, and check that Tailscale is connected there |
 | The app says "Connecting to the Mac" | Check Tailscale on both ends, and that the gateway is running |
