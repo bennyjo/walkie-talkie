@@ -8,9 +8,10 @@ import os
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 from walkie_gateway import phone as phone_module
-from walkie_gateway import security
+from walkie_gateway import recording, security
 from walkie_gateway.phone import (
     CONTROL,
     HEADER,
@@ -40,6 +41,7 @@ class Recorder:
         self.connections = 0
         self.grants = []
         self.startable = True
+        self.saving_changes = []
 
     def mic_packet(self, packet, number):
         self.packets.append(packet)
@@ -64,6 +66,9 @@ class Recorder:
 
     def phone_approved(self, grant):
         self.grants.append(grant)
+
+    def saving_changed(self, on):
+        self.saving_changes.append(on)
 
 
 async def read_frame(reader):
@@ -667,6 +672,242 @@ class PhoneServerTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises((asyncio.IncompleteReadError, ConnectionError)):
             again = await Phone(self.port, self.token, run="walk").connect()
             await again.login()
+
+
+class SavingCallsTest(unittest.IsolatedAsyncioTestCase):
+    """Turning saving calls on or off from the phone: only a fingerprint's signature over a fresh challenge does it."""
+
+    start = PhoneServerTest.start
+
+    async def asyncSetUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.store = security.PhoneStore(self.folder.name)
+        self.token = self.store.pair("127.0.0.1", KEY.public)
+        self.conversation = Recorder()
+        self.saving = recording.Saving(self.folder.name)
+        self.server = PhoneServer(self.store, self.conversation, saving=self.saving)
+        self.port = await self.server.start("127.0.0.1", 0)
+
+    async def asyncTearDown(self):
+        await self.server.stop()
+        self.saving.stop()
+        self.folder.cleanup()
+
+    async def next_saving(self, phone, kind="saving"):
+        """The next message of this kind, past any other the gateway sends in between."""
+        while True:
+            message = json.loads((await phone.read())[1])
+            if message["t"] == kind:
+                return message
+
+    async def browse(self, run="browse"):
+        """A list-only login, as the app's home screen has, and what it's told about saving calls."""
+        phone = await Phone(self.port, self.token, run=run).connect()
+        await phone.login()
+        return phone, await self.next_saving(phone)
+
+    async def challenge(self, phone):
+        phone.send(control({"t": "saving-nonce"}))
+        await phone.writer.drain()
+        return (await self.next_saving(phone, "saving-nonce"))["nonce"]
+
+    async def ask(self, phone, on, nonce, sig):
+        phone.send(control({"t": "saving", "on": on, "nonce": nonce, "sig": sig}))
+        await phone.writer.drain()
+        return await self.next_saving(phone)
+
+    def signature(self, nonce, on, key=KEY):
+        return key.sign(security.saving_message(nonce, on))
+
+    async def turn(self, phone, on, key=KEY):
+        nonce = await self.challenge(phone)
+        return await self.ask(phone, on, nonce, self.signature(nonce, on, key))
+
+    def test_the_signed_words_are_the_apps(self):
+        # android/test/dev/walkietalkie/SaveCallsTest.java pins the same words for SaveCalls.message.
+        nonce = "0123456789abcdef0123456789abcdef"
+        self.assertEqual(security.saving_message(nonce, True), "walkie-save-calls|%s|on" % nonce)
+        self.assertEqual(security.saving_message(nonce, False), "walkie-save-calls|%s|off" % nonce)
+
+    async def test_the_phone_is_told_the_setting_as_it_logs_in_and_after_a_change_at_the_terminal(self):
+        phone, told = await self.browse()
+        self.assertEqual(told, {"t": "saving", "on": False})
+        recording.turn(self.folder.name, True)
+        phone.send(control({"t": "ping", "ms": 1}))
+        await phone.writer.drain()
+        self.assertEqual(json.loads((await phone.read())[1])["t"], "pong")
+        self.assertEqual(json.loads((await phone.read())[1]), {"t": "saving", "on": True})
+        phone.send(control({"t": "ping", "ms": 2}))  # no news, so nothing more
+        phone.send(control({"t": "ping", "ms": 3}))
+        await phone.writer.drain()
+        self.assertEqual([json.loads((await phone.read())[1])["t"] for _ in range(2)], ["pong", "pong"])
+        phone.close()
+
+    async def test_a_signed_request_turns_it_on_then_off_with_no_call_on(self):
+        phone, _ = await self.browse()
+        nonce = await self.challenge(phone)
+        answer = await self.ask(phone, True, nonce, self.signature(nonce, True))
+        self.assertEqual(answer, {"t": "saving", "on": True, "nonce": nonce})
+        self.assertTrue(recording.is_on(self.folder.name))
+        self.assertEqual(mode(recording.setting_file(self.folder.name)), 0o600)
+        self.assertEqual((await self.turn(phone, False))["on"], False)
+        self.assertFalse(recording.is_on(self.folder.name))
+        self.assertEqual(self.conversation.saving_changes, [True, False])
+        self.assertEqual(self.conversation.messages, [])  # it never reaches the conversation as a phone message
+        phone.close()
+
+    async def test_a_signed_request_works_in_a_call_and_the_call_goes_on(self):
+        phone = Phone(self.port, self.token, run="walk")
+        await self.start(phone)
+        self.assertTrue((await self.turn(phone, True))["on"])
+        self.assertTrue(self.server.approved)
+        self.assertEqual(self.conversation.saving_changes, [True])
+        phone.close()
+
+    async def refused(self, phone, on, nonce, sig, why):
+        changes = len(self.conversation.saving_changes)
+        answer = await self.ask(phone, on, nonce, sig)
+        self.assertEqual((answer["on"], answer.get("refused")), (not on, why), answer)
+        self.assertEqual(recording.is_on(self.folder.name), not on)
+        self.assertEqual(len(self.conversation.saving_changes), changes)
+        return answer
+
+    async def test_a_signature_from_another_key_is_refused_and_counts_as_a_failure(self):
+        phone, _ = await self.browse()
+        nonce = await self.challenge(phone)
+        await self.refused(phone, True, nonce, self.signature(nonce, True, key=PhoneKey()), "signature")
+        self.assertEqual(len(self.server.limiter.failures), 1)
+        phone.close()
+
+    async def test_a_signature_for_off_does_not_turn_it_on(self):
+        phone, _ = await self.browse()
+        nonce = await self.challenge(phone)
+        await self.refused(phone, True, nonce, self.signature(nonce, False), "signature")
+        phone.close()
+
+    async def test_a_signature_over_another_challenge_is_refused(self):
+        phone, _ = await self.browse()
+        nonce = await self.challenge(phone)
+        await self.refused(phone, True, nonce, self.signature(security.new_nonce(), True), "signature")
+        phone.close()
+
+    async def test_a_request_with_no_signature_is_refused(self):
+        phone, _ = await self.browse()
+        nonce = await self.challenge(phone)
+        await self.refused(phone, True, nonce, "", "signature")
+        phone.close()
+
+    async def test_with_no_fingerprint_key_on_record_nothing_is_accepted(self):
+        phone, _ = await self.browse()
+        nonce = await self.challenge(phone)
+        self.store.key = None
+        await self.refused(phone, True, nonce, self.signature(nonce, True), "signature")
+        phone.close()
+
+    async def test_a_replayed_request_is_refused_even_on_a_new_connection(self):
+        phone, _ = await self.browse()
+        nonce = await self.challenge(phone)
+        on = self.signature(nonce, True)
+        self.assertTrue((await self.ask(phone, True, nonce, on))["on"])
+        recording.turn(self.folder.name, False)  # the owner turns it off at the terminal
+        await self.refused(phone, True, nonce, on, "late")  # the same request again, with no challenge since
+        phone.close()
+        await asyncio.sleep(0.02)
+        again, _ = await self.browse(run="browse-2")
+        await self.refused(again, True, nonce, on, "late")
+        again.close()
+
+    async def test_a_challenge_is_used_up_by_a_request_that_fails(self):
+        phone, _ = await self.browse()
+        nonce = await self.challenge(phone)
+        await self.refused(phone, True, nonce, self.signature(nonce, True, key=PhoneKey()), "signature")
+        await self.refused(phone, True, nonce, self.signature(nonce, True), "late")
+        phone.close()
+
+    async def test_only_the_latest_challenge_counts(self):
+        phone, _ = await self.browse()
+        first = await self.challenge(phone)
+        await self.challenge(phone)
+        await self.refused(phone, True, first, self.signature(first, True), "late")
+        phone.close()
+
+    async def test_a_stale_challenge_is_refused(self):
+        phone, _ = await self.browse()
+        with mock.patch.object(phone_module, "APPROVE_SECONDS", 0):
+            nonce = await self.challenge(phone)
+        await asyncio.sleep(0.01)
+        await self.refused(phone, True, nonce, self.signature(nonce, True), "late")
+        phone.close()
+
+    async def test_a_request_with_no_challenge_asked_for_is_refused(self):
+        phone, _ = await self.browse()
+        nonce = security.new_nonce()
+        await self.refused(phone, True, nonce, self.signature(nonce, True), "late")
+        await self.refused(phone, True, "", self.signature("", True), "late")
+        phone.close()
+
+    async def test_the_start_challenge_does_not_count_for_saving(self):
+        phone, _ = await self.browse()
+        nonce = await phone.ask_nonce()
+        await self.refused(phone, True, nonce, self.signature(nonce, True), "late")
+        phone.close()
+
+    async def test_a_signature_a_session_was_given_does_not_turn_it_on(self):
+        """The session's mod gets the Start signature in its grant, and a read-back's is over words a session wrote."""
+        phone = Phone(self.port, self.token, run="walk")
+        await self.start(phone)
+        grant = self.conversation.grants[-1]
+        nonce = await self.challenge(phone)
+        await self.refused(phone, True, nonce, grant["sig"], "signature")
+        nonce = await self.challenge(phone)
+        made_up = KEY.sign(security.start_message(nonce, "walk", "on", "on"))
+        await self.refused(phone, True, nonce, made_up, "signature")
+        nonce = await self.challenge(phone)
+        await self.refused(phone, True, nonce, KEY.sign(security.confirm_message(nonce, "on")), "signature")
+        phone.close()
+
+    async def test_a_request_that_makes_no_sense_ends_the_connection_and_changes_nothing(self):
+        phone, _ = await self.browse()
+        nonce = await self.challenge(phone)
+        phone.send(control({"t": "saving", "on": "yes", "nonce": nonce, "sig": self.signature(nonce, True)}))
+        await phone.writer.drain()
+        self.assertTrue(await phone.closed_by_server())
+        self.assertFalse(recording.is_on(self.folder.name))
+        phone.close()
+        again, _ = await self.browse(run="browse-2")
+        await self.refused(again, True, nonce, self.signature(nonce, True), "late")  # that one was used up
+        again.close()
+
+    async def test_a_setting_that_cannot_be_written_is_refused_and_the_connection_stays(self):
+        phone, _ = await self.browse()
+        nonce = await self.challenge(phone)
+        with mock.patch.object(recording, "turn", side_effect=PermissionError(13, "Permission denied")), \
+                self.assertLogs("walkie.phone", "WARNING") as logged:
+            await self.refused(phone, True, nonce, self.signature(nonce, True), "failed")
+        self.assertEqual(logged.output, ["WARNING:walkie.phone:couldn't change saving calls: Permission denied"])
+        self.assertTrue((await self.turn(phone, True))["on"])
+        phone.close()
+
+    async def test_revoking_drops_the_challenge(self):
+        phone, _ = await self.browse()
+        nonce = await self.challenge(phone)
+        self.server.revoke()
+        self.assertIsNone(self.server.saving_challenge)
+        phone.close()
+
+    async def test_without_the_setting_the_gateway_says_nothing_about_it(self):
+        self.server.saving = None
+        phone = await Phone(self.port, self.token).connect()
+        await phone.login()
+        phone.send(control({"t": "saving-nonce"}))
+        phone.send(control({"t": "ping", "ms": 1}))
+        await phone.writer.drain()
+        self.assertEqual(json.loads((await phone.read())[1]), {"t": "pong", "ms": 1})
+        phone.close()
+
+
+def mode(path):
+    return os.stat(path).st_mode & 0o777
 
 
 class PairingTest(unittest.IsolatedAsyncioTestCase):

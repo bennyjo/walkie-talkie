@@ -50,6 +50,7 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
     static final String ACTION_SWITCH = "dev.walkietalkie.SWITCH";
     static final String ACTION_MIC = "dev.walkietalkie.MIC";
     static final String ACTION_TAP = "dev.walkietalkie.TAP";
+    static final String ACTION_SAVING = "dev.walkietalkie.SAVING";
     static final String EXTRA_VOICE = "voice";
     static final String EXTRA_RUN = "run";
     static final String EXTRA_APPROVE = "approve";
@@ -57,6 +58,7 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
     static final String EXTRA_NONCE = "nonce";
     static final String EXTRA_SIG = "sig";
     static final String EXTRA_SESSION = "session";
+    static final String EXTRA_ON = "on";
 
     private static final String TAG = "walkie";
     private static final String CHANNEL = "talk";
@@ -106,6 +108,8 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
     }
 
     static final Status status = new Status();
+    /** The Save calls switch, which the list's connection feeds before a call, and this one during it. */
+    static final SaveCalls saveCalls = new SaveCalls();
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private AudioManager audio;
@@ -175,6 +179,8 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
             if (started) applyRoutes();
         } else if (ACTION_TAP.equals(action)) {
             if (started) tapped();
+        } else if (ACTION_SAVING.equals(action)) {
+            if (started) sendSaving(intent);
         } else if (ACTION_CONFIRMED.equals(action) || ACTION_DECLINED.equals(action)) {
             if (started) answerConfirm(intent, ACTION_CONFIRMED.equals(action));
         } else if (ACTION_START.equals(action) && !started) {
@@ -621,6 +627,27 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
         }
     }
 
+    /** The Mac's word on saving calls, from either connection. */
+    static void heardSaving(JSONObject message) {
+        saveCalls.heard(message.optBoolean("on"), message.has("nonce") ? message.optString("nonce") : null,
+                message.optString("refused"));
+    }
+
+    /** A tap on Save calls asks for the Mac's challenge, and the fingerprint's signature over it goes back with the setting. */
+    private void sendSaving(Intent intent) {
+        try {
+            String sig = intent.getStringExtra(EXTRA_SIG);
+            if (sig == null) {
+                send(new JSONObject(), "saving-nonce");
+            } else {
+                send(new JSONObject().put("on", intent.getBooleanExtra(EXTRA_ON, false))
+                        .put("nonce", intent.getStringExtra(EXTRA_NONCE)).put("sig", sig), "saving");
+            }
+        } catch (JSONException e) {
+            Log.e(TAG, "bad message");
+        }
+    }
+
     /** A session tapped in the list. The gateway answers with a confirm for its fingerprint, as for a spoken switch. */
     private void askSwitch(String id) {
         tappedSwitch = id;
@@ -690,6 +717,12 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
                 break;
             case "leak":
                 mic.wasLeak();
+                break;
+            case "saving":
+                heardSaving(message);
+                break;
+            case "saving-nonce":
+                saveCalls.challenge(message.optString("nonce"), SystemClock.elapsedRealtime());
                 break;
             case "cut":
                 speaker.cutTo(message.optInt("gen"));
@@ -811,6 +844,7 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
         status.connected = connected;
         status.why = why;
         if (!connected) speaker.releaseHold(); // nobody can answer it now
+        if (!connected) saveCalls.lost();
         Log.i(TAG, connected ? "connected" : "disconnected");
     }
 

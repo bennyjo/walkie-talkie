@@ -83,8 +83,9 @@ every session, if there was one. A notice speaks in the voice of the session it'
 about none, in the default.
 
 With the owner's setting on, recording.py saves both sides of each call on the Mac, and a notice says
-so as the call starts, again later if it was cut off, and when saving stops early. Only a command at the Mac
-changes that setting.
+so as the call starts, again later if it was cut off, and when saving stops early. Only a command at the Mac,
+or a fingerprint on the phone that phone.py checks, changes that setting. A change by fingerprint during a call
+is said in it, and applies from the next call: this one stays as it started.
 """
 import asyncio
 import collections
@@ -214,6 +215,8 @@ PAUSED = Notice("paused", "Paused.")
 LISTENING = Notice("listening", "Listening.")
 SAVING = Notice("saving", "This call is being saved on your Mac.")
 SAVING_STOPPED = Notice("saving-stopped", "I've stopped saving this call. The call carries on.")
+SAVING_ON_NEXT = Notice("saving-on-next", "Saving calls is on from the next call.")
+SAVING_OFF_NEXT = Notice("saving-off-next", "Saving calls is off from the next call.")
 STILL_PAUSED = Notice("still-paused", "Still paused. Say go to start listening.")
 # These go ahead of a reply, because a whole reply can be waiting, and the owner is waiting to know.
 # Only the latest is true, so it replaces any that hasn't gone out, and the last one heard is the current state.
@@ -1208,6 +1211,11 @@ class Conversation:
             self._end_run("limit", LIMIT_ENDED)
 
     # --- saving the call -----------------------------------------------------------
+
+    def saving_changed(self, on):
+        """A fingerprint on the phone changed the setting. A call on now stays as it started, so it hears when that applies."""
+        if self.phone.approved:
+            self.say(SAVING_ON_NEXT if on else SAVING_OFF_NEXT)
 
     def _start_saving(self):
         self._finish_saving()

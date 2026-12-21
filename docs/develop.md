@@ -30,7 +30,7 @@ Run these from the repository root.
 | Phone APK | `android/build.sh` |
 | Emulator test APK | `android/build.sh --debug` |
 | The version a build made now would get | `android/build.sh --version` |
-| Talk-over gate, audio-ducking, pairing-replacement, pairing-code, pairing-exchange, mic-choice routing, notice-file, and update tests, with no device | `android/build.sh --test` |
+| Talk-over gate, audio-ducking, pairing-replacement, pairing-code, pairing-exchange, mic-choice routing, notice-file, update, and Save calls tests, with no device | `android/build.sh --test` |
 
 The build needs no Gradle. It downloads a JDK and Android's build tools into `android/.toolchain/`, about 570 MB, and checks their checksums. Nothing is installed system-wide. To keep one signing key across builds, so an update installs over the last version, set `WALKIE_KEYSTORE` to a path outside the repository. `build.sh` makes a key there if there's none. `walkie-gateway update` never does.
 
@@ -44,7 +44,7 @@ Each build's `versionCode` is the number of seconds since the start of 2025, so 
 
 | Path | What it holds |
 | --- | --- |
-| `gateway/walkie_gateway/phone.py` | The phone's protocol, described at the top of the file, and login |
+| `gateway/walkie_gateway/phone.py` | The phone's protocol, described at the top of the file, login, and the check of a fingerprint that turns saving calls on or off |
 | `gateway/walkie_gateway/modlink.py` | The mod's long poll and events |
 | `gateway/walkie_gateway/conversation.py` | Routing, the tap, talking over a reply, pausing, the voice, spoken notices, relayed replies, the spoken yes, the speaker check's decision, the notices about a saved call, and when a call ends |
 | `gateway/walkie_gateway/recording.py` | Saving a call: the setting, where each piece of sound goes on the gateway's clock, and the two WAV files |
@@ -61,7 +61,7 @@ Each build's `versionCode` is the number of seconds since the start of 2025, so 
 | `mod/walk-voice/hooks/register.js` | The mod, including which logins and folders may connect, its check of the fingerprint, and the voice rules, with the style part from the talk file |
 | `mod/walk-voice/hooks/p256.js` | The mod's check of a P-256 signature |
 | `mod/walk-voice/hooks/front-desk.js` | The mod's front-desk role and its rules for the model and the primary |
-| `android/src/main/` | The app. `TalkService` runs the conversation, `MicChoice` decides which routes the chosen mic allows, `TalkGate` hears a voice over a reply, `Ducker` lowers other audio while a reply plays or you speak, `PhoneVoice` speaks the phone's own warnings, `PhoneKey` holds the hardware key, `UpdateFlow` decides when an update may download and install, and `Updater` hands it to Android |
+| `android/src/main/` | The app. `TalkService` runs the conversation, `MicChoice` decides which routes the chosen mic allows, `TalkGate` hears a voice over a reply, `Ducker` lowers other audio while a reply plays or you speak, `PhoneVoice` speaks the phone's own warnings, `PhoneKey` holds the hardware key, `UpdateFlow` decides when an update may download and install, `Updater` hands it to Android, and `SaveCalls` keeps the Save calls switch and the change on its way |
 | `android/src/debug/` | The test allowances, which the phone's APK doesn't contain |
 
 ## Test without a phone

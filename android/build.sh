@@ -84,7 +84,8 @@ if [ -n "$RUN_TESTS" ]; then
     src/main/dev/walkietalkie/PairCode.java test/dev/walkietalkie/PairCodeTest.java \
     src/main/dev/walkietalkie/MicChoice.java src/main/dev/walkietalkie/Wav.java test/dev/walkietalkie/MicChoiceTest.java \
     src/main/dev/walkietalkie/OwnSound.java test/dev/walkietalkie/OwnSoundTest.java \
-    src/main/dev/walkietalkie/UpdateFlow.java test/dev/walkietalkie/UpdateFlowTest.java
+    src/main/dev/walkietalkie/UpdateFlow.java test/dev/walkietalkie/UpdateFlowTest.java \
+    src/main/dev/walkietalkie/SaveCalls.java test/dev/walkietalkie/SaveCallsTest.java
   "$JAVA_HOME/bin/java" -ea -cp out/test dev.walkietalkie.TalkGateTest
   "$JAVA_HOME/bin/java" -ea -cp out/test dev.walkietalkie.DuckerTest
   "$JAVA_HOME/bin/java" -ea -cp out/test dev.walkietalkie.PairSwapTest
@@ -92,6 +93,7 @@ if [ -n "$RUN_TESTS" ]; then
   "$JAVA_HOME/bin/java" -ea -cp out/test dev.walkietalkie.MicChoiceTest
   "$JAVA_HOME/bin/java" -ea -cp out/test dev.walkietalkie.OwnSoundTest
   "$JAVA_HOME/bin/java" -ea -cp out/test dev.walkietalkie.UpdateFlowTest
+  "$JAVA_HOME/bin/java" -ea -cp out/test dev.walkietalkie.SaveCallsTest
   # The app's own side of pairing, over loopback. It needs Android's classes to compile, and the
   # emulator's Variant to pair without a VPN. android.jar has no working JSONObject, so test/org/json has one.
   mkdir -p out/test/pairing
