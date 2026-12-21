@@ -153,7 +153,7 @@ async def serve(args, options):
     store = security.PhoneStore(state_dir)
     pairing = security.PairingWindow() if args.pair else None
     app = update.load(state_dir)
-    phone = PhoneServer(store, conversation, pairing, update=app)
+    phone = PhoneServer(store, conversation, pairing, update=app, saving=conversation.saving)
     modlink = ModLink(os.path.join(state_dir, "mod.sock"), conversation)
     conversation.phone, conversation.modlink = phone, modlink
     stop = asyncio.Event()
@@ -516,19 +516,21 @@ def enroll(args):
 
 
 def save_calls(state, setting):
-    """Turns saving on or off, if asked, and says which it is. Only this command changes it."""
+    """Turns saving on or off, if asked, and says which it is. Only this command, and a fingerprint in the app, change it."""
     if setting == "on" and not sys.stdin.isatty():
-        raise security.SecurityError("Saving calls can be turned on only in a terminal, by you, so a session doesn't do it "
-                                     "unasked.")
+        raise security.SecurityError("Saving calls can be turned on only in a terminal, by you, or with your fingerprint in "
+                                     "the app, so a session doesn't do it unasked.")
     if setting:
         recording.turn(state, setting == "on")
     folder = recording.calls_dir(state)
     if recording.is_on(state):
         print("Saving calls is on. Each call that starts from now on is saved in %s, as unencrypted audio, until you delete "
-              "it. A notice says so as the call starts. To turn it off: walkie-gateway save-calls off" % folder, flush=True)
+              "it. A notice says so as the call starts. To turn it off: walkie-gateway save-calls off, or Save calls in "
+              "the app" % folder, flush=True)
     else:
-        print("Saving calls is off. Calls that start from now on aren't saved.%s To turn it on: walkie-gateway save-calls on"
-              % (" The ones saved before are still in %s." % folder if os.path.isdir(folder) else ""), flush=True)
+        print("Saving calls is off. Calls that start from now on aren't saved.%s To turn it on: walkie-gateway save-calls on,"
+              " or Save calls in the app" % (" The ones saved before are still in %s." % folder if os.path.isdir(folder) else ""),
+              flush=True)
     if setting:
         print("A call that's on now stays as it started.", flush=True)
 

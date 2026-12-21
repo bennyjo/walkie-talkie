@@ -57,6 +57,26 @@ phone silenced a reply because it heard a voice over it, and "switch" with the
 id of a session tapped in the app's list, which the gateway answers with a
 "confirm" for that session's fingerprint, as for a spoken switch.
 
+Saving calls, on any login, in a call or not. As the phone logs in, and whenever the
+setting has changed since, by the next ping:
+
+    gateway  {"t": "saving", "on": B}
+
+A fingerprint on the phone turns it on or off:
+
+    phone    {"t": "saving-nonce"}
+    gateway  {"t": "saving-nonce", "nonce": K}      good once, for APPROVE_SECONDS
+    phone    {"t": "saving", "on": B, "nonce": K, "sig": S}
+    gateway  {"t": "saving", "on": B, "nonce": K, "refused": R}
+
+S signs security.saving_message(K, B), after a fingerprint, with the phone's key. The answer
+names K, and says what the setting is now. It has R only when nothing changed: late, when K
+isn't the one challenge or has run out, signature, or failed, when the Mac couldn't write the
+setting. A challenge is used up by the first request, whatever happens to it. In a call, a
+change is also spoken: "Saving calls is on from the next call." The call that's on stays as it
+started. Nothing else changes the setting here: not the token alone, not a session, and not a
+signature made for anything else, because each kind of signed message starts with its own word.
+
 To pair instead, after the challenge:
 
     phone    {"t": "pair-proof", "nonce": C, "key": K, "mac": P}
@@ -175,9 +195,10 @@ async def read_sealed(reader, seal, limit):
 class PhoneServer:
     """Listens for the phone. One connection at a time: the newest login wins."""
 
-    def __init__(self, store, conversation, pairing=None, clock=time.monotonic, update=None):
+    def __init__(self, store, conversation, pairing=None, clock=time.monotonic, update=None, saving=None):
         self.store = store
         self.update = update        # the app this gateway offers the phone, an update.StagedApp, or None
+        self.saving = saving        # the setting that saves calls, a recording.Saving, or None: nothing to show or change
         self.clock = clock
         self.conversation = conversation
         self.pairing = pairing
@@ -191,6 +212,8 @@ class PhoneServer:
         self.approved_run = None    # the run a fingerprint started, until it ends
         self.run_ended_at = None    # when the last approved run ended
         self.challenge = None       # (nonce, expires): the one challenge a fingerprint may sign
+        self.saving_challenge = None  # (nonce, expires): the one challenge that may change saving calls
+        self.saving_told = None     # what this connection was last told about saving calls
         self.up = -1
         self.sent = collections.deque(maxlen=RESUME_FRAMES)
         self.seq = 0
@@ -241,7 +264,7 @@ class PhoneServer:
         """The phone is no longer trusted, starting now: its pairing goes, and so does its connection."""
         self.store.forget()
         self.pairing = None
-        self.challenge = None
+        self.challenge = self.saving_challenge = None
         self.end_run()
         log.info("phone revoked")
         if self.writer:
@@ -314,6 +337,8 @@ class PhoneServer:
         for data in resend:
             self._write(data)
         self.conversation.phone_connected()
+        self.saving_told = None
+        self._tell_saving()
         if self.update and not self.approved:
             self.send_control(self.update.offer())
         try:
@@ -403,6 +428,49 @@ class PhoneServer:
         log.info("a fingerprint started a run")
         return {"session": session, "modNonce": mod_nonce, "nonce": nonce, "run": run, "sig": sig}, None
 
+    # --- saving calls ----------------------------------------------------------
+
+    def _tell_saving(self, **answer):
+        """Whether calls are saved, when it's news to this connection, or as the answer to a request."""
+        if self.saving is None:
+            return
+        on = self.saving.is_on()
+        if answer or on != self.saving_told:
+            self.saving_told = on
+            self.send_control({"t": "saving", "on": on, **answer})
+
+    def _saving_nonce(self):
+        if self.saving is not None:
+            self.saving_challenge = (security.new_nonce(), self.clock() + APPROVE_SECONDS)
+            self.send_control({"t": "saving-nonce", "nonce": self.saving_challenge[0]})
+
+    def _change_saving(self, message):
+        """A fingerprint's signature over the one challenge and the setting it asks for. The challenge works once."""
+        challenge, self.saving_challenge = self.saving_challenge, None
+        if self.saving is None:
+            return
+        nonce, on, sig = message.get("nonce"), message.get("on"), message.get("sig")
+        if not isinstance(nonce, str) or type(on) is not bool or not isinstance(sig, str):
+            raise ValueError("bad change to saving calls")
+        if challenge is None or not nonce or challenge[0] != nonce or self.clock() > challenge[1]:
+            log.info("a change to saving calls came too late")
+            self._tell_saving(nonce=nonce, refused="late")
+            return
+        if not self.store.signed(security.saving_message(nonce, on), sig):
+            self.limiter.failed()
+            log.info("a change to saving calls had a signature that failed")
+            self._tell_saving(nonce=nonce, refused="signature")
+            return
+        try:
+            self.saving.turn(on)
+        except (OSError, security.SecurityError) as e:
+            log.warning("couldn't change saving calls: %s", getattr(e, "strerror", None) or type(e).__name__)
+            self._tell_saving(nonce=nonce, refused="failed")
+            return
+        log.info("a fingerprint turned saving calls %s", "on" if on else "off")
+        self._tell_saving(nonce=nonce)
+        self.conversation.saving_changed(on)
+
     def _refuse_old_app(self):
         """An app from before pair-proof sends its code in the clear and takes any answer, so it never pairs."""
         self.limiter.failed()
@@ -452,6 +520,11 @@ class PhoneServer:
                 message = json.loads(payload)
                 if message.get("t") == "ping":
                     self.send_control({"t": "pong", "ms": message.get("ms")})
+                    self._tell_saving()  # a change at the Mac's terminal shows in the app within a ping
+                elif message.get("t") == "saving-nonce":
+                    self._saving_nonce()
+                elif message.get("t") == "saving":
+                    self._change_saving(message)
                 elif message.get("t") == "nonce":
                     self.challenge = (security.new_nonce(), self.clock() + APPROVE_SECONDS)
                     self.send_control({"t": "nonce", "nonce": self.challenge[0]})

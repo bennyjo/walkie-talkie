@@ -15,6 +15,8 @@
 - The token lets the phone see the list of sessions, and nothing else. Talking to a session takes a
   fingerprint at every Start: the phone signs that choice, and both the gateway and the session's
   mod check the signature against the phone's public key.
+- Saving calls is turned on or off at the Mac's terminal, or by a fingerprint on the phone, which
+  signs a fresh challenge and the setting it asks for. Nothing a session or the token alone can send does it.
 - The mod's socket lives in a directory only this user can enter.
 """
 import base64
@@ -207,6 +209,12 @@ def start_message(nonce, run, instance, mod_nonce):
 def confirm_message(nonce, spoken):
     """What the phone signs to confirm a read-back: the gateway's challenge and the words the owner heard."""
     return "|".join(("walkie-confirm", nonce, hashlib.sha256(spoken.encode()).hexdigest()))
+
+
+def saving_message(nonce, on):
+    """What the phone signs to turn saving calls on or off: the gateway's challenge and the setting asked for.
+    Its first word differs from every other signed message's, so no signature made for one counts as another."""
+    return "|".join(("walkie-save-calls", nonce, "on" if on else "off"))
 
 
 def signed(key_text, message, signature):

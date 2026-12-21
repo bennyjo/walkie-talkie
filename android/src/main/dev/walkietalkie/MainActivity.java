@@ -87,6 +87,9 @@ public class MainActivity extends Activity {
             + "chosen. On: they play out loud on the phone's speaker for any mic, and anyone nearby hears them. "
             + "Talking over a reply is off then, so tap the red dot to stop one.";
 
+    private static final String SAVING_TIP = "Off: calls aren't saved. On: each call is saved on your Mac, both sides, "
+            + "as unencrypted audio, until you delete it. A change takes your fingerprint, and applies from the next call.";
+
     private static final String UPDATES_TIP = "Off: an update from your Mac waits for a tap and your fingerprint. "
             + "On: it installs by itself when you open the app, with no fingerprint, so anyone who controls your Mac "
             + "and its signing key can change this app without asking you.";
@@ -126,6 +129,10 @@ public class MainActivity extends Activity {
     private LinearLayout automaticRow;
     private TextView automaticValue;
     private TextView automaticTip;
+    private LinearLayout homeSavingRow;
+    private TextView homeSavingValue;
+    private TextView homeSavingTip;
+    private TextView homeSavingNote;
     private TextView homeMicValue;
     private TextView homeTip;
     private TextView pairedLabel;
@@ -148,6 +155,9 @@ public class MainActivity extends Activity {
     private LinearLayout switchList;
     private TextView talkMicValue;
     private TextView talkSpeakerValue;
+    private LinearLayout talkSavingRow;
+    private TextView talkSavingValue;
+    private TextView talkSavingNote;
     private AlertDialog micDialog;
     private int[] micsOffered = {MicChoice.PHONE}; // the mics connected now, as the last render saw them
     private LinearLayout voiceRow;
@@ -359,6 +369,14 @@ public class MainActivity extends Activity {
         automaticTip = ui.muted(UPDATES_TIP);
         automaticTip.setTextSize(14);
         content.addView(automaticTip, ui.below(Ui.SPACE_M));
+        homeSavingRow = row("Save calls", this::toggleSaving);
+        homeSavingValue = (TextView) homeSavingRow.getChildAt(1);
+        content.addView(homeSavingRow, ui.below(Ui.SPACE_L));
+        homeSavingTip = ui.muted(SAVING_TIP);
+        homeSavingTip.setTextSize(14);
+        content.addView(homeSavingTip, ui.below(Ui.SPACE_M));
+        homeSavingNote = ui.note(true);
+        content.addView(homeSavingNote, ui.below(Ui.SPACE_M));
 
         // Pushes the footer to the bottom of a short page.
         content.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1f));
@@ -442,6 +460,12 @@ public class MainActivity extends Activity {
         talkSpeakerValue = (TextView) speakerRow.getChildAt(1);
         content.addView(speakerRow, ui.below(Ui.SPACE_S));
 
+        talkSavingRow = row("Save calls", this::toggleSaving);
+        talkSavingValue = (TextView) talkSavingRow.getChildAt(1);
+        content.addView(talkSavingRow, ui.below(Ui.SPACE_S));
+        talkSavingNote = ui.note(true);
+        content.addView(talkSavingNote, ui.below(Ui.SPACE_S));
+
         voiceRow = row("Voice", this::chooseVoiceDialog);
         voiceValue = (TextView) voiceRow.getChildAt(1);
         content.addView(voiceRow, ui.below(Ui.SPACE_S));
@@ -515,6 +539,10 @@ public class MainActivity extends Activity {
             if (kind.equals("sessions")) browseSessions = message;
             if (kind.equals("nonce")) main.post(() -> askStart(message.optString("nonce")));
             if (kind.equals("update")) main.post(() -> updater.offered(message));
+            if (kind.equals("saving")) TalkService.heardSaving(message);
+            if (kind.equals("saving-nonce")) {
+                TalkService.saveCalls.challenge(message.optString("nonce"), SystemClock.elapsedRealtime());
+            }
         }
 
         @Override public void onUpdate(long at, byte[] bytes) {
@@ -526,6 +554,7 @@ public class MainActivity extends Activity {
             if (why != null) browseWhy = why;
             if (connected) browseWhy = null;
             else main.post(updater.flow::lost);
+            if (!connected) TalkService.saveCalls.lost();
         }
 
         @Override public void onGatewayReset() { }
@@ -761,6 +790,49 @@ public class MainActivity extends Activity {
                     });
         }
         render();
+    }
+
+    /**
+     * Save calls tapped: the Mac sends a fresh challenge, and the prompt opens for it as the screen next draws. The
+     * fingerprint signs that challenge and the opposite of the setting the Mac last said. Off takes one too, so a
+     * phone left unlocked can't quietly stop a recording you meant to keep.
+     */
+    private void toggleSaving() {
+        if (asking || startWanted || !TalkService.saveCalls.tap(SystemClock.elapsedRealtime())) return;
+        sendSaving(null, null);
+        render();
+    }
+
+    private void askSaving(SaveCalls.Change change) {
+        String title = change.on ? "Turn on saving calls?" : "Turn off saving calls?";
+        String why = change.on
+                ? "From the next call, your Mac saves both sides of each call, as unencrypted audio, until you delete it."
+                : "From the next call, calls aren't saved. Calls saved before stay on your Mac.";
+        fingerprint(title, why, change.words, signature -> {
+            TalkService.saveCalls.signed(change, SystemClock.elapsedRealtime());
+            sendSaving(change, signature);
+        }, () -> TalkService.saveCalls.cancelled(change));
+    }
+
+    /** Over the call's connection during a call, and over the list's otherwise: a second login would end the call. */
+    private void sendSaving(SaveCalls.Change change, String signature) {
+        if (TalkService.status.running) {
+            Intent intent = new Intent(this, TalkService.class).setAction(TalkService.ACTION_SAVING);
+            if (change != null) {
+                intent.putExtra(TalkService.EXTRA_ON, change.on).putExtra(TalkService.EXTRA_NONCE, change.nonce)
+                        .putExtra(TalkService.EXTRA_SIG, signature);
+            }
+            startService(intent);
+            return;
+        }
+        if (browse == null) return; // the change gives up when no answer comes
+        try {
+            browse.sendControl(change == null ? new JSONObject().put("t", "saving-nonce")
+                    : new JSONObject().put("t", "saving").put("on", change.on).put("nonce", change.nonce)
+                            .put("sig", signature));
+        } catch (JSONException e) {
+            Log.e(TAG, "bad message");
+        }
     }
 
     private void confirm() {
@@ -1095,6 +1167,11 @@ public class MainActivity extends Activity {
         Intent prompt = resumed ? updater.takePrompt() : null;
         if (prompt != null) startActivity(prompt);
         if (startWanted && browse != null && browseConnected && picked != null && !asking) requestStart();
+        TalkService.saveCalls.tick(SystemClock.elapsedRealtime());
+        if (resumed && !asking && !startWanted) {
+            SaveCalls.Change change = TalkService.saveCalls.takePrompt();
+            if (change != null) askSaving(change);
+        }
         if (!Objects.equals(message, seenMessage)) {
             seenMessage = message;
             messageSince = SystemClock.elapsedRealtime();
@@ -1218,6 +1295,7 @@ public class MainActivity extends Activity {
         Ui.shown(automaticRow, settings);
         Ui.shown(automaticTip, settings);
         show(automaticValue, TalkService.automaticUpdates(this) ? "On" : "Off");
+        Ui.shown(homeSavingTip, renderSaving(homeSavingRow, homeSavingValue, homeSavingNote, settings));
     }
 
     private void renderTalk(TalkService.Status status) {
@@ -1280,6 +1358,7 @@ public class MainActivity extends Activity {
         renderSwitchList(status);
         show(talkMicValue, micName(chosenMic()));
         show(talkSpeakerValue, speakerRepliesName());
+        renderSaving(talkSavingRow, talkSavingValue, talkSavingNote, true);
 
         JSONObject voices = status.voices;
         JSONArray voiceList = voices == null ? null : voices.optJSONArray("list");
@@ -1296,6 +1375,16 @@ public class MainActivity extends Activity {
         show(detailsToggle, detailsOpen ? "Hide" : "Show");
         Ui.shown(details, detailsOpen);
         if (detailsOpen) show(details, detailsText(status));
+    }
+
+    /** The Save calls row, shown once the Mac has said the setting: an older gateway never does. Returns whether it's shown. */
+    private boolean renderSaving(LinearLayout row, TextView value, TextView problem, boolean connected) {
+        SaveCalls saving = TalkService.saveCalls;
+        boolean shown = connected && (saving.on() != null || saving.step() != SaveCalls.Step.IDLE);
+        Ui.shown(row, shown);
+        show(value, saving.shown());
+        note(problem, shown ? saving.problem() : null, true);
+        return shown;
     }
 
     /** The other sessions, one tap each. The session a switch is going to says so, and nothing moves before the Mac does. */

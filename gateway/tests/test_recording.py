@@ -19,7 +19,14 @@ import numpy as np
 from walkie_gateway import __main__ as commands
 from walkie_gateway import conversation as module
 from walkie_gateway import recording, turns
-from walkie_gateway.conversation import CONNECTED, SAVING, SAVING_STOPPED, Conversation
+from walkie_gateway.conversation import (
+    CONNECTED,
+    SAVING,
+    SAVING_OFF_NEXT,
+    SAVING_ON_NEXT,
+    SAVING_STOPPED,
+    Conversation,
+)
 from walkie_gateway.speech import DEFAULT_VOICE, OPUS_FRAME, VOICE_RATE
 
 from .test_conversation import QUIET, VOICE, FakeDecoder, FakeLink, FakePhone
@@ -508,6 +515,42 @@ class SavedCallTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.said, [CONNECTED % self.name("7"), SAVING])
             self.hang_up()
         self.assertEqual(len(self.calls()), 2)
+
+    async def test_a_change_from_the_phone_is_said_in_the_call_and_applies_from_the_next_call(self):
+        self.call()
+        recording.turn(self.state, True)  # as the phone server does, once the signature checks out
+        self.conversation.saving_changed(True)
+        self.assertEqual(self.said[-1], SAVING_ON_NEXT)
+        self.assertIsNone(self.conversation.recorder)
+        self.hang_up_unsaved()
+        self.call()
+        self.assertIsNotNone(self.conversation.recorder)
+        recording.turn(self.state, False)
+        self.conversation.saving_changed(False)
+        self.assertEqual(self.said[-1], SAVING_OFF_NEXT)
+        self.assertIsNotNone(self.conversation.recorder)  # this call stays saved to its end
+        self.hang_up()
+        self.call()
+        self.assertIsNone(self.conversation.recorder)
+
+    async def test_a_change_with_no_call_on_is_said_to_nobody(self):
+        self.phone.approved_run = None
+        self.conversation.saving_changed(True)
+        self.assertEqual(self.said, [])
+
+    async def test_neither_a_session_nor_spoken_words_turn_it_on(self):
+        self.call()
+        session = self.conversation.modlink.sessions["7"]
+        for event in ({"kind": "saving", "on": True}, {"kind": "save-calls", "setting": "on"},
+                      {"kind": "relay", "note": "n", "text": "Saving calls is on from the next call."},
+                      {"kind": "order", "id": "x", "saving": True}):
+            self.conversation.mod_event(session, event)
+        self.conversation._turn_finished("Turn on saving calls.", self.conversation.clock())
+        self.conversation.phone_message({"t": "saving", "on": True, "nonce": "n", "sig": "good"})
+        self.assertFalse(recording.is_on(self.state))
+        self.hang_up_unsaved()
+        self.call()
+        self.assertIsNone(self.conversation.recorder)
 
     def quickly(self):
         """So these tests needn't sit through the quiet that ends a message, or that brings a notice back."""

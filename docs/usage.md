@@ -141,9 +141,19 @@ The gateway can save both sides of each call on the Mac, so you can add them to 
 uv run --project gateway walkie-gateway save-calls on
 ```
 
-Use `save-calls off` to turn it off, and `save-calls` alone to see which it is. The gateway reads the setting as each call starts, with no restart, and keeps it until you change it. A call that's on when you change it stays as it started. If you started the gateway with `--state` or `WALKIE_TALKIE_STATE`, give this command the same folder. No app update is needed.
+Use `save-calls off` to turn it off, and `save-calls` alone to see which it is. If you started the gateway with `--state` or `WALKIE_TALKIE_STATE`, give this command the same folder.
 
-While it's on, you hear "This call is being saved on your Mac." near the start of every call. If a tap or your voice cuts the notice off, it comes again after your next message, or after about five quiet seconds. With no headphones, and replies not set to play on the phone's speaker, the phone plays none of the gateway's notices, so you don't hear this one, and the call is still saved. The app's screen doesn't show it either. See [Speaker replies](#speaker-replies). A switch to another session stays in the same saved call.
+On the move, use **Save calls** in the app, on the home screen or during a call:
+
+1. Tap **Save calls**. It shows **On** or **Off**, as the Mac last said.
+1. Touch the fingerprint sensor. The prompt says whether it turns saving on or off.
+1. The row shows the new setting once the Mac has changed it. During a call, you also hear "Saving calls is on from the next call." or "Saving calls is off from the next call."
+
+Turning it off takes your fingerprint too, so someone holding your unlocked phone can't quietly stop a recording you meant to keep. The row appears only once the gateway has said the setting, so it needs this version of both the gateway and the app. A change at the Mac's terminal shows in the app within about five seconds.
+
+The gateway reads the setting as each call starts, with no restart, and keeps it until you change it. A call that's on when you change it stays as it started, whether you change it at the Mac or in the app.
+
+While it's on, you hear "This call is being saved on your Mac." near the start of every call. If a tap or your voice cuts the notice off, it comes again after your next message, or after about five quiet seconds. With no headphones, and replies not set to play on the phone's speaker, the phone plays none of the gateway's notices, so you don't hear this one, and the call is still saved. **Save calls** in the app shows the setting, but not whether the call that's on now started with it. See [Speaker replies](#speaker-replies). A switch to another session stays in the same saved call.
 
 Each call gets its own folder, named by the date and time it started, in `~/.local/state/walkie-talkie/calls/`:
 
@@ -337,7 +347,12 @@ You can also ask by voice. Say something like "talk slower from now on" or "keep
 | `Tailscale isn't connected on this Mac` | Open the Tailscale app, sign in with the account your phone uses, connect, and run the command again |
 | `Another program on this Mac already listens on ...` or `A gateway is already running` | A gateway is running in another terminal. Stop it there with Ctrl+C, then run the command again |
 | `Missing ... Run gateway/fetch-models.sh` | The speech models aren't downloaded yet |
-| `Saving calls can be turned on only in a terminal` | The command ran from a script or a session. Run `walkie-gateway save-calls on` in a terminal yourself |
+| `Saving calls can be turned on only in a terminal` | The command ran from a script or a session. Run `walkie-gateway save-calls on` in a terminal yourself, or use **Save calls** in the app |
+| The app has no **Save calls** row | The app isn't connected to the Mac, or the gateway or the app is older than this feature. Update both |
+| The app says "That took too long, so saving calls didn't change" | The fingerprint came more than a minute after the tap, or the connection dropped in between. Tap **Save calls** again |
+| The app says "Your Mac didn't answer" or "didn't say whether saving calls changed" | The connection to the Mac dropped. Check Tailscale on both ends. The row shows the setting again once the app reconnects |
+| The app says "Your Mac didn't accept this phone's fingerprint" | The Mac holds another phone's key, from a newer pairing. Pair this phone again |
+| The app says "Your Mac couldn't change saving calls" | The gateway couldn't write its state folder. Its log has a line that starts `couldn't change saving calls`, with the reason |
 | "I've stopped saving this call" | The disk is nearly full, or a write failed. The gateway's log has a line that starts `stopped saving the call`, with the reason. Free some space, and the next call is saved again |
 | `Checksum mismatch for ...` | The download was damaged, or the file changed at its source. Nothing from it was installed. Run the command again. If it goes on, [open an issue](https://github.com/bennyjo/walkie-talkie/issues) |
 | Pairing says "That didn't work. Check the address and the letters" | If a letter is wrong, fix it and tap **Pair** again. The code runs out after two minutes, after three tries, or once used. For a new one, press Ctrl+C on the Mac and run the same command again. If a fresh code fails too, check the address, turn off any other VPN on the phone, and check that Tailscale is connected there |

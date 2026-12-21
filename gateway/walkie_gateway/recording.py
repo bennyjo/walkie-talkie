@@ -267,6 +267,12 @@ class Saving:
         self.pool = concurrent.futures.ThreadPoolExecutor(1, thread_name_prefix="saving")
         self.last = None
 
+    def is_on(self):
+        return is_on(self.state_dir)
+
+    def turn(self, on):
+        turn(self.state_dir, on)
+
     def start_call(self):
         """A recorder for this call, or None while the setting is off."""
         if not is_on(self.state_dir):
