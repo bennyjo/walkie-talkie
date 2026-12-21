@@ -27,8 +27,9 @@ MIC sequence the gateway got, 0 if none yet, or -1 if it doesn't know this run.
 Each side then resends what the other missed. N is how many days the pairing
 has left.
 
-The token alone gets the list of sessions, and nothing else: no audio goes either
-way, and no session is chosen. A run starts only with a fingerprint on the phone:
+The token alone gets the list of sessions, whether calls are saved, and challenges
+for changing that, and nothing else: no audio goes either way, no session is chosen,
+and the setting doesn't change. A run starts only with a fingerprint on the phone:
 
     phone    {"t": "nonce"}
     gateway  {"t": "nonce", "nonce": K}       good once, for APPROVE_SECONDS

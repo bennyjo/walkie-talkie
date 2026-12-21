@@ -349,7 +349,8 @@ You can also ask by voice. Say something like "talk slower from now on" or "keep
 | `Missing ... Run gateway/fetch-models.sh` | The speech models aren't downloaded yet |
 | `Saving calls can be turned on only in a terminal` | The command ran from a script or a session. Run `walkie-gateway save-calls on` in a terminal yourself, or use **Save calls** in the app |
 | The app has no **Save calls** row | The app isn't connected to the Mac, or the gateway or the app is older than this feature. Update both |
-| The app says "That took too long, so saving calls didn't change" | The fingerprint came more than a minute after the tap, or the connection dropped in between. Tap **Save calls** again |
+| The app says "That took too long, so saving calls didn't change" | The fingerprint came more than a minute after the tap, the gateway restarted in between, or another tap asked for a newer challenge. Tap **Save calls** again |
+| The app says "Saving calls didn't change, because you did something else first" | You tapped a session, another fingerprint prompt opened, or you left the app before the Save calls prompt came. The prompt opens only straight after its own tap. Tap **Save calls** again |
 | The app says "Your Mac didn't answer" or "didn't say whether saving calls changed" | The connection to the Mac dropped. Check Tailscale on both ends. The row shows the setting again once the app reconnects |
 | The app says "Your Mac didn't accept this phone's fingerprint" | The Mac holds another phone's key, from a newer pairing. Pair this phone again |
 | The app says "Your Mac couldn't change saving calls" | The gateway couldn't write its state folder. Its log has a line that starts `couldn't change saving calls`, with the reason |
