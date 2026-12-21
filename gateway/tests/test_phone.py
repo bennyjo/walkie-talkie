@@ -809,8 +809,8 @@ class SavingCallsTest(unittest.IsolatedAsyncioTestCase):
         nonce = await self.challenge(phone)
         on = self.signature(nonce, True)
         self.assertTrue((await self.ask(phone, True, nonce, on))["on"])
-        self.assertFalse((await self.turn(phone, False))["on"])
-        await self.refused(phone, True, nonce, on, "late")
+        recording.turn(self.folder.name, False)  # the owner turns it off at the terminal
+        await self.refused(phone, True, nonce, on, "late")  # the same request again, with no challenge since
         phone.close()
         await asyncio.sleep(0.02)
         again, _ = await self.browse(run="browse-2")
