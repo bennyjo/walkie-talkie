@@ -20,8 +20,11 @@ import java.nio.ByteOrder;
  * The chosen mic to Opus to the Mac. Sound goes out only while the route is the input the mic choice allows.
  * It captures both channels and keeps the louder: a USB receiver with one transmitter can leave the other
  * silent, and Android's mix down to mono would then halve the voice.
+ *
+ * With a copy to feed, the mic is opened at 48 kHz instead of 16. The copy gets that sound, and the call gets it
+ * brought down to 16 kHz here. Without one, nothing about the capture changes.
  */
-final class MicPipe implements Runnable {
+final class MicPipe {
     interface Listener {
         /** From the capture thread: a voice over the reply. */
         void onTalkOver();
@@ -36,12 +39,16 @@ final class MicPipe implements Runnable {
     private static final int BIT_RATE = 24000;
     private static final long CODEC_WAIT_US = 10000;
     private static final int ZERO_FRAMES = 50;          // a second of exact zeros: Android mutes the mic
+    private static final long STALLED_MS = 2000;
 
     private final Context context;
     private final GatewayLink link;
     private final SpeakerPipe speaker;
     private final Listener listener;
     private final TalkGate gate;
+    private final MicCopy copy;                 // or null, for a call with no copy on this phone
+    private volatile boolean fullQuality;       // the route really gives what the copy is for
+    private volatile long lastHeard;
     private volatile double level = -120;
     private volatile double floor;
     private volatile double leak = -120;
@@ -54,8 +61,12 @@ final class MicPipe implements Runnable {
     private volatile AudioRecord record;
     private Thread thread;
 
-    /** The gate starts from startLeak, the leak the last call on this mic ended with, or less than -100 for none. */
-    MicPipe(Context context, GatewayLink link, SpeakerPipe speaker, Listener listener, double startLeak) {
+    /**
+     * The gate starts from startLeak, the leak the last call on this mic ended with, or less than -100 for none.
+     * copy is null unless this call keeps one.
+     */
+    MicPipe(Context context, GatewayLink link, SpeakerPipe speaker, Listener listener, double startLeak, MicCopy copy) {
+        this.copy = copy;
         this.gate = new TalkGate(TalkGate.startingLeak(startLeak));
         this.context = context;
         this.link = link;
@@ -70,28 +81,56 @@ final class MicPipe implements Runnable {
      */
     void start(boolean call, AudioDeviceInfo input) {
         running = true;
-        AudioRecord r = null;
-        try {
-            r = new AudioRecord.Builder()
-                    .setAudioSource(call ? MediaRecorder.AudioSource.VOICE_COMMUNICATION
-                            : MediaRecorder.AudioSource.VOICE_RECOGNITION)
-                    .setAudioFormat(new AudioFormat.Builder().setSampleRate(RATE)
-                            .setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
-                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
-                    .setBufferSizeInBytes(2 * RATE)
-                    .setPrivacySensitive(true)
-                    .build();
-            r.setPreferredDevice(input);
-            r.startRecording();
-            record = r;
-        } catch (SecurityException | UnsupportedOperationException | IllegalStateException e) {
-            if (r != null) r.release();
-            if (!Variant.TEST) throw e;
-            Log.i(TAG, "no audio input in this test: " + e);
+        boolean opened = false;
+        if (copy != null) {
+            try {
+                open(call, input, MicCopy.RATE);
+                opened = record.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING;
+                if (!opened) closeRecord();
+            } catch (SecurityException | UnsupportedOperationException | IllegalStateException e) {
+                Log.i(TAG, "the mic won't open at full quality: " + e.getClass().getSimpleName());
+            }
+            if (!opened) copy.refused(); // the call opens it as it always has
         }
-        thread = new Thread(this, "walkie-mic");
+        if (!opened) {
+            try {
+                open(call, input, RATE);
+            } catch (SecurityException | UnsupportedOperationException | IllegalStateException e) {
+                if (!Variant.TEST) throw e;
+                Log.i(TAG, "no audio input in this test: " + e);
+            }
+        }
+        boolean full = opened;
+        lastHeard = SystemClock.elapsedRealtime();
+        thread = new Thread(() -> run(full), "walkie-mic");
         thread.setPriority(Thread.MAX_PRIORITY);
         thread.start();
+    }
+
+    private void open(boolean call, AudioDeviceInfo input, int rate) {
+        AudioRecord r = new AudioRecord.Builder()
+                .setAudioSource(call ? MediaRecorder.AudioSource.VOICE_COMMUNICATION
+                        : MediaRecorder.AudioSource.VOICE_RECOGNITION)
+                .setAudioFormat(new AudioFormat.Builder().setSampleRate(rate)
+                        .setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
+                .setBufferSizeInBytes(2 * rate)
+                .setPrivacySensitive(true)
+                .build();
+        try {
+            r.setPreferredDevice(input);
+            r.startRecording();
+        } catch (SecurityException | IllegalStateException e) {
+            r.release();
+            throw e;
+        }
+        record = r;
+    }
+
+    private void closeRecord() {
+        AudioRecord r = record;
+        record = null;
+        if (r != null) r.release();
     }
 
     void stop() {
@@ -147,6 +186,20 @@ final class MicPipe implements Runnable {
         return allZeros;
     }
 
+    /** Nothing has come from the mic for a while. */
+    boolean stalled() {
+        return SystemClock.elapsedRealtime() - lastHeard > STALLED_MS;
+    }
+
+    /** Whether the route gives full quality now. The copy gets silence while it doesn't. */
+    boolean checkQuality() {
+        AudioRecord r = record;
+        AudioRecordingConfiguration c = r == null ? null : r.getActiveRecordingConfiguration();
+        AudioDeviceInfo d = r == null ? null : r.getRoutedDevice();
+        return fullQuality = c != null && d != null
+                && MicCopy.fullQuality(d.getType(), c.getFormat().getSampleRate(), d.getSampleRates());
+    }
+
     /** The gateway heard speech during a hold that may have been the earbuds. */
     void wasLeak() {
         gate.wasLeak();
@@ -176,7 +229,7 @@ final class MicPipe implements Runnable {
         return channels;
     }
 
-    @Override public void run() {
+    private void run(boolean full) {
         MediaCodec encoder = null;
         try {
             MediaFormat format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_OPUS, RATE, 1);
@@ -184,7 +237,7 @@ final class MicPipe implements Runnable {
             encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_OPUS);
             encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
             encoder.start();
-            capture(encoder);
+            capture(encoder, full);
         } catch (IOException | IllegalStateException e) {
             Log.e(TAG, "the microphone stopped: " + e.getClass().getSimpleName());
         } finally {
@@ -210,9 +263,13 @@ final class MicPipe implements Runnable {
         return frames;
     }
 
-    private void capture(MediaCodec encoder) {
-        short[] both = new short[2 * FRAME_SAMPLES];
-        short[] samples = new short[FRAME_SAMPLES];
+    private void capture(MediaCodec encoder, boolean full) {
+        int frame = full ? MicCopy.RATE / 50 : FRAME_SAMPLES;
+        short[] both = new short[2 * frame];
+        short[] heard = new short[frame];
+        Downsampler down = full ? new Downsampler() : null;
+        short[] samples = full ? new short[FRAME_SAMPLES] : heard;
+        if (full) copy.micOpened();
         byte[] packet = new byte[4096];
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         long written = 0;
@@ -225,7 +282,9 @@ final class MicPipe implements Runnable {
                 SystemClock.sleep(20);
                 continue;
             }
-            int got = louderChannel(both, gotBoth, samples);
+            lastHeard = SystemClock.elapsedRealtime();
+            int gotHeard = louderChannel(both, gotBoth, heard);
+            int got = full ? down.feed(heard, gotHeard, samples) : gotHeard;
             boolean any = false;
             for (int i = 0; i < got && !any; i++) any = samples[i] != 0;
             zeroFrames = any ? 0 : zeroFrames + 1;
@@ -235,6 +294,7 @@ final class MicPipe implements Runnable {
             // could teach the gate, so while a reply sounds nothing here counts, as at the gateway.
             // The phone's own tones and notices go out as silence, and count for nothing here.
             boolean own = speaker.own().silence(samples, got, SystemClock.elapsedRealtime());
+            if (full) copy.frame(heard, gotHeard, open && fullQuality && !own, SystemClock.elapsedRealtime());
             boolean sounding = speaker.sounding();
             boolean deaf = own || (!talkOver && sounding);
             if (!deaf && gate.feed(samples, got, sounding) && open) listener.onTalkOver();

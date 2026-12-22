@@ -23,10 +23,15 @@ final class Variant {
 
     private static final String TAG = "walkie";
     private static FileInputStream testMic;
+    private static long testMicDue; // when the next frame has been heard, so the file plays in real time
 
     static int readMic(Context context, AudioRecord record, short[] samples) {
         int got = readTestMic(context, samples);
-        if (got > 0) return got;
+        if (got > 0) {
+            // What the real input heard meanwhile is thrown away, or it would all come at once after the file.
+            if (record != null) record.read(new short[samples.length], 0, samples.length, AudioRecord.READ_NON_BLOCKING);
+            return got;
+        }
         if (record == null) {
             SystemClock.sleep(20);
             Arrays.fill(samples, (short) 0);
@@ -36,15 +41,17 @@ final class Variant {
     }
 
     /**
-     * Raw 16 kHz mono 16-bit samples from a file, played once at about real time and then deleted.
+     * Raw mono 16-bit samples from a file, played once at about real time and then deleted. The file is at
+     * 16 kHz, or for a mic opened at full quality, a second file at 48 kHz.
      * They arrive on the left channel alone, as from a receiver with one transmitter.
      */
     private static int readTestMic(Context context, short[] samples) {
-        File file = new File(context.getExternalFilesDir(null), "test-mic.pcm");
+        File file = new File(context.getExternalFilesDir(null), samples.length > 640 ? "test-mic-48k.pcm" : "test-mic.pcm");
         try {
             if (testMic == null) {
                 if (!file.exists() || file.length() == 0) return 0;
                 testMic = new FileInputStream(file);
+                testMicDue = SystemClock.elapsedRealtime();
                 Log.i(TAG, "test microphone started");
             }
             byte[] raw = new byte[samples.length];
@@ -62,7 +69,8 @@ final class Variant {
                 samples[2 * i] = mono[i];
                 samples[2 * i + 1] = 0;
             }
-            SystemClock.sleep(20);
+            testMicDue += 20;
+            SystemClock.sleep(Math.max(0, testMicDue - SystemClock.elapsedRealtime()));
             return got;
         } catch (IOException e) {
             return 0;

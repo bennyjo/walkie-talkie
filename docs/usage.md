@@ -135,7 +135,7 @@ The app's screen doesn't show the pause: go by what you hear. No app update is n
 
 ## Save your calls
 
-The gateway can save both sides of each call on the Mac, so you can add them to a video you filmed on a walk. It's off until you turn it on, in a terminal on the Mac:
+The gateway can save both sides of each call on the Mac, so you can add them to a video you filmed on a walk. While it does, the app also keeps a [full-quality copy of your mic](#the-full-quality-copy-of-your-mic) on the phone. It's off until you turn it on, in a terminal on the Mac:
 
 ```sh
 uv run --project gateway walkie-gateway save-calls on
@@ -159,12 +159,40 @@ Each call gets its own folder, named by the date and time it started, in `~/.loc
 
 | File | What it holds |
 | --- | --- |
-| `mic.wav` | What your chosen mic sent, at 16 kHz. It's silent while you're [paused](#pause-listening), where audio was lost, and while the phone sends none |
+| `mic.wav` | What your chosen mic sent, compressed, at 16 kHz. It's silent while you're [paused](#pause-listening), where audio was lost, and while the phone sends none |
 | `replies.wav` | The replies and the gateway's notices, at 24 kHz, at the moments they were due to play |
 
 Both files start at the same moment and have the same length, with silence filled in, so put both at the same point in your editor. If you move one, move the other by the same amount. The two files together take about 290 MB for each hour, silence included.
 
 The files are unencrypted, and they can hold the voices of people near you. Nothing uploads or deletes them, so delete the folders you don't need. See [Security](security.md#saved-calls).
+
+### The full-quality copy of your mic
+
+What the phone sends to the Mac is compressed, and has nothing above 8 kHz, so your voice in `mic.wav` sounds duller than the replies. For a clean voice track in a video, the phone keeps its own copy of what the mic gave it, before any of that: one WAV file for each saved call, mono, 16-bit, at 48 kHz. It takes about 350 MB for each hour.
+
+It follows **Save calls**, and has no switch of its own. The app keeps a copy only of a call that the gateway says it's saving, which is settled as the call starts. This needs this version of both the gateway and the app: with an older one of either, calls work and are saved as before, with no copy on the phone.
+
+During the call, the app says "This phone is keeping a full-quality copy of your mic.", and its notification says so too.
+
+To get a recording off the phone:
+
+1. On the app's home screen, tap **Mic copies**. The row shows how many there are and the space they take, and it's there only when there are some.
+1. Tap the recording. Each is named by the date and time it began, such as `2026-12-22-153012`, so it's easy to match to the Mac's folder from the same call. The two can differ by a few seconds, or by more if the phone's clock or time zone isn't the Mac's.
+1. Tap **Save to…**, and choose a place in Android's own save dialog, such as your files or a drive. Keep the app open until it says "Saved."
+
+The phone's copy stays after that. To delete it, tap the recording, then **Delete**. Nothing else in the app deletes one, but removing the app, or clearing its storage in Android's settings, deletes them all.
+
+The copy has silence wherever the call sent nothing: while the mic isn't the one you chose, and under the phone's own spoken notices. It's silent while you're [paused](#pause-listening) too. So what comes after stays in place. A reconnect or a change of mic doesn't start a new file or move anything. Through a short drop in the connection, the copy keeps your voice, even where the Mac lost it. After two minutes without the Mac, the gateway has ended the call, so the copy is silent.
+
+The copy starts when the call does, usually within a second of the Mac's files, but not at exactly the same moment. Line it up by its sound: against the camera's own, or against `mic.wav`. The copy counts time by the mic's own clock, which can drift from the Mac's by a fraction of a second over an hour, so check the end of a long recording too. A call in which nothing could be kept leaves no file. As the copy starts, the app opens the mic again, which can cost a fraction of a second of sound while the call connects.
+
+Not every mic gives full quality, and the app doesn't pass off less as more:
+
+- **Bluetooth headphones' mics** never do, so there's no copy while one is the choice.
+- **If Android reads the USB mic or the phone's mic at less than 48 kHz,** the copy is silent for as long as that lasts, and the app says so.
+- **If the phone won't open the mic at 48 kHz at all,** the call carries on as it does with saving off, with no copy, and the app says so.
+
+The copy also stops when the phone has less than 1 GB free, or its storage fails or can't keep up. You hear the warning tone and "This phone isn't keeping a copy of your mic. The call carries on.", and the app says why. What was kept until then still plays. If the gateway stops saving the call, the copy stops too. If the app is killed or the phone runs out of battery during a call, the file opens all the same, without its last moments.
 
 ### When saving stops early
 
@@ -354,6 +382,9 @@ You can also ask by voice. Say something like "talk slower from now on" or "keep
 | The app says "Your Mac didn't answer" or "didn't say whether saving calls changed" | The connection to the Mac dropped. Check Tailscale on both ends. The row shows the setting again once the app reconnects |
 | The app says "Your Mac didn't accept this phone's fingerprint" | The Mac holds another phone's key, from a newer pairing. Pair this phone again |
 | The app says "Your Mac couldn't change saving calls" | The gateway couldn't write its state folder. Its log has a line that starts `couldn't change saving calls`, with the reason |
+| The app has no **Mic copies** row | No copy is on this phone. The app keeps one only of a call the gateway is saving, and needs this version of both. See [The full-quality copy of your mic](#the-full-quality-copy-of-your-mic) |
+| "This mic isn't giving full quality" | Android reads that mic at less than 48 kHz, so there's nothing worth keeping. Unplug the USB receiver and plug it in again, or try the phone's mic |
+| "This phone isn't keeping a copy of your mic" | The phone is nearly full, its storage failed, or it won't open the mic at 48 kHz. The app's screen says which. The call, and what the Mac saves, carry on |
 | "I've stopped saving this call" | The disk is nearly full, or a write failed. The gateway's log has a line that starts `stopped saving the call`, with the reason. Free some space, and the next call is saved again |
 | `Checksum mismatch for ...` | The download was damaged, or the file changed at its source. Nothing from it was installed. Run the command again. If it goes on, [open an issue](https://github.com/bennyjo/walkie-talkie/issues) |
 | Pairing says "That didn't work. Check the address and the letters" | If a letter is wrong, fix it and tap **Pair** again. The code runs out after two minutes, after three tries, or once used. For a new one, press Ctrl+C on the Mac and run the same command again. If a fresh code fails too, check the address, turn off any other VPN on the phone, and check that Tailscale is connected there |

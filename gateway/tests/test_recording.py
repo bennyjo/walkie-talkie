@@ -692,6 +692,65 @@ class SavedCallTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(mic[int((paused + 0.06) * MIC_RATE):int(resumed * MIC_RATE)].any())
         self.assertTrue(mic[int(resumed * MIC_RATE):].any())
 
+    def told(self):
+        """What the phone last heard about this call's saving, which decides whether it keeps a copy: (on, paused)."""
+        said = [m for m in self.phone.controls if m["t"] == "call-saved"]
+        return (said[-1]["on"], said[-1]["paused"]) if said else None
+
+    async def test_the_phone_is_told_whether_this_call_is_saved_as_it_connects(self):
+        self.conversation.phone_connected()
+        self.assertEqual(self.told(), (False, False))
+        self.hang_up_unsaved()
+        self.phone.controls.clear()
+        recording.turn(self.state, True)
+        self.call()
+        self.conversation.phone_connected()
+        self.assertEqual(self.told(), (True, False))
+
+    async def test_a_change_of_the_setting_tells_the_phone_nothing_new_about_the_call_that_is_on(self):
+        self.call()
+        recording.turn(self.state, True)
+        self.conversation.saving_changed(True)
+        self.conversation.phone_connected()
+        self.assertEqual(self.told(), (False, False))
+
+    async def test_a_phone_with_no_call_or_a_gateway_that_cannot_save_says_nothing_of_a_saved_call(self):
+        recording.turn(self.state, True)
+        self.phone.approved_run = None
+        self.conversation.phone_connected()
+        self.assertIsNone(self.told())
+        self.conversation.saving = None
+        self.call()
+        self.conversation.phone_connected()
+        self.assertIsNone(self.told())
+
+    async def test_the_phone_is_told_of_a_pause_and_told_again_when_it_comes_back(self):
+        recording.turn(self.state, True)
+        self.call()
+        self.conversation.phone_connected()
+        self.conversation._set_paused(True)
+        self.assertEqual(self.told(), (True, True))
+        self.phone.controls.clear()  # as if it was lost with the connection
+        self.conversation.phone_connected()
+        self.assertEqual(self.told(), (True, True))
+        self.conversation._set_paused(False)
+        self.assertEqual(self.told(), (True, False))
+
+    async def test_the_phone_is_told_when_the_saving_ends_before_the_run_does(self):
+        recording.turn(self.state, True)
+        self.call()
+        self.conversation.phone_connected()
+        self.conversation._turn_finished("Hang up.", self.conversation.clock())
+        self.assertEqual(self.told(), (False, False))
+        self.call()
+        self.conversation.phone_connected()
+        self.assertEqual(self.told(), (True, False))
+        with self.assertLogs("walkie.conversation", "WARNING"):
+            self.conversation._stop_saving(recording.SavingError("the disk is nearly full"))
+        self.assertEqual(self.told(), (False, False))
+        self.conversation.phone_connected()
+        self.assertEqual(self.told(), (False, False))
+
     async def test_a_call_that_starts_paused_saves_nothing_from_the_mic(self):
         recording.turn(self.state, True)
         self.conversation.paused = True
