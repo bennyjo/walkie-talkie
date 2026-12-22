@@ -38,7 +38,7 @@ final class MicCopy {
     }
 
     private final MicFiles files;
-    private final ArrayBlockingQueue<Piece> waiting = new ArrayBlockingQueue<>(MAX_WAITING);
+    final ArrayBlockingQueue<Piece> waiting = new ArrayBlockingQueue<>(MAX_WAITING);
     private boolean saved;          // the gateway has said that it saves this call
     private volatile boolean over;  // no more sound is taken, for the rest of the call
     private boolean paused = true;

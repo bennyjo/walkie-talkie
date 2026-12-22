@@ -61,7 +61,8 @@ final class MicFiles {
     /** A new file, named by when its call began. It never replaces another, even one from the same second. */
     Track create(long began) throws IOException {
         if (free.getAsLong() < MIN_FREE_BYTES) throw new NoSpace();
-        if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("no folder");
+        // Asked again after a failure: another call's copy may have made it in between.
+        if (!folder.isDirectory() && !folder.mkdirs() && !folder.isDirectory()) throw new IOException("no folder");
         String name = new SimpleDateFormat("yyyy-MM-dd-HHmmss", Locale.ROOT).format(new Date(began));
         File file = new File(folder, name + SUFFIX);
         synchronized (OPEN) {
