@@ -58,10 +58,10 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * Three screens, one shown at a time. Pair: the Mac's address and a code. Home: the sessions, each a card,
+ * Four screens, one shown at a time. Pair: the Mac's address and a code. Home: the sessions, each a card,
  * and a tap on one starts a call to it, and the mic the call listens on. Talk: the session the call is on, a
  * dot that shows the call's state and stops a reply when tapped, the other sessions to switch to with one
- * tap, the mic, and End.
+ * tap, the mic, and End. Mic copies: the recordings kept on this phone, behind a fingerprint.
  *
  * Start asks for a fingerprint, every time, and the fingerprint signs that one session for that one run.
  * A switch takes a fingerprint too, and the screen names the new session only once the Mac has moved the
@@ -141,7 +141,6 @@ public class MainActivity extends Activity {
     private TextView homeSavingTip;
     private TextView homeSavingNote;
     private LinearLayout copiesRow;
-    private TextView copiesValue;
     private TextView copiesNote;
     private TextView homeMicValue;
     private TextView homeTip;
@@ -184,6 +183,14 @@ public class MainActivity extends Activity {
     private List<File> copies = new ArrayList<>();
     private int copiesSeen = -1;
     private String copyToSave;  // the file's name, while Android's save dialog is open
+
+    private static final CopiesLock copiesLock = new CopiesLock(); // outlives a screen, so a turn of the phone changes nothing
+    private View copiesView;
+    private TextView copiesSpace;
+    private TextView copiesScreenNote;
+    private LinearLayout copiesList;
+    private String shownCopies;
+    private AlertDialog copyDialog;
 
     private View shownScreen;
     private String shownHome;
@@ -237,7 +244,8 @@ public class MainActivity extends Activity {
         pairView = buildPair();
         homeView = buildHome();
         talkView = buildTalk();
-        for (View screen : new View[] {pairView, homeView, talkView}) {
+        copiesView = buildCopies();
+        for (View screen : new View[] {pairView, homeView, talkView, copiesView}) {
             screen.setVisibility(View.GONE);
             root.addView(screen, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
                     FrameLayout.LayoutParams.MATCH_PARENT));
@@ -400,8 +408,7 @@ public class MainActivity extends Activity {
         homeSavingNote = ui.note(true);
         content.addView(homeSavingNote, ui.below(Ui.SPACE_M));
 
-        copiesRow = row("Mic copies", this::chooseCopyDialog);
-        copiesValue = (TextView) copiesRow.getChildAt(1);
+        copiesRow = row("Mic copies", this::openCopies);
         content.addView(copiesRow, ui.below(Ui.SPACE_L));
         copiesNote = ui.note(false);
         content.addView(copiesNote, ui.below(Ui.SPACE_M));
@@ -420,6 +427,21 @@ public class MainActivity extends Activity {
         footer.addView(ui.quiet("Pair again", this::pairAgain), flush);
         content.addView(footer, ui.below(Ui.SPACE_XL));
         return screen(content, null);
+    }
+
+    private View buildCopies() {
+        LinearLayout content = column();
+        content.addView(wordmark());
+        content.addView(ui.display("Mic copies"), ui.below(Ui.SPACE_XXL + Ui.SPACE_S));
+        copiesSpace = ui.muted("");
+        content.addView(copiesSpace, ui.below(Ui.SPACE_S));
+        copiesScreenNote = ui.note(false);
+        content.addView(copiesScreenNote, ui.below(Ui.SPACE_XL));
+        copiesList = column();
+        content.addView(copiesList, ui.below(Ui.SPACE_L));
+        LinearLayout bottom = column();
+        bottom.addView(ui.primary("Done", this::closeCopies), ui.below(0));
+        return screen(content, bottom);
     }
 
     private View buildTalk() {
@@ -549,7 +571,25 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         resumed = true;
+        copiesLock.resumed();
         main.post(refresh);
+    }
+
+    /** The launcher's icon brings the app back over an open save dialog, which isn't that dialog's return. */
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        copiesLock.close();
+    }
+
+    @Override protected void onStop() {
+        copiesLock.stopped(isChangingConfigurations());
+        if (!copiesLock.shown() && shownScreen == copiesView) render(); // so nothing of it shows on the way back
+        super.onStop();
+    }
+
+    @Override protected void onDestroy() {
+        dismissCopyDialog();
+        super.onDestroy();
     }
 
     @Override protected void onPause() {
@@ -689,8 +729,12 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Back closes the pairing form when there is a pairing to return to. Registered only then, so Back is the system's otherwise. */
+    /** Back closes the copies, and the pairing form when there is a pairing to return to. Registered only then, so Back is the system's otherwise. */
     private final OnBackInvokedCallback closeForm = () -> {
+        if (shownScreen == copiesView) {
+            closeCopies();
+            return;
+        }
         if (pairScreen.back(Pairing.host(this) != null)) closePair();
     };
     private boolean closeFormRegistered;
@@ -1144,25 +1188,38 @@ public class MainActivity extends Activity {
         render();
     }
 
-    /** The recordings, by when each began, as the Mac names its folders. */
-    private void chooseCopyDialog() {
-        if (savingCopy) return;
-        List<File> files = copies;
-        String[] names = new String[files.size()];
-        for (int i = 0; i < names.length; i++) {
-            long seconds = MicFiles.seconds(files.get(i));
-            names[i] = String.format(Locale.ROOT, "%s\n%d:%02d min, %s", copyName(files.get(i)), seconds / 60, seconds % 60,
-                    megabytes(files.get(i).length()));
-        }
-        new AlertDialog.Builder(this)
-                .setTitle("Mic copies")
-                .setItems(names, (dialog, which) -> copyDialog(files.get(which)))
-                .setNegativeButton("Close", null)
-                .show();
+    /** Mic copies tapped: the fingerprint opens its screen, as render() draws it. */
+    private void openCopies() {
+        long now = SystemClock.elapsedRealtime();
+        CopiesLock.Ask ask = copiesLock.tap(!asking && !startWanted && !startWaits(now) && switching == null, now);
+        if (ask == null) return;
+        message = null;
+        picked = null;
+        // A turn of the phone may have rebuilt the screen under the prompt: the one in front then draws the copies,
+        // and this one's list connection must go, as in askSaving.
+        fingerprint("Open Mic copies?", "Your fingerprint opens the recordings of your mic on this phone.",
+                "walkie-mic-copies", signature -> {
+                    copiesLock.accepted(ask, SystemClock.elapsedRealtime());
+                    if (isDestroyed()) stopBrowse();
+                }, () -> copiesLock.refused(ask));
+        render();
+    }
+
+    private void closeCopies() {
+        copiesLock.close();
+        if (!savingCopy) copyMessage = null;
+        render();
+    }
+
+    /** A dialog about one recording goes when its screen does. */
+    private void dismissCopyDialog() {
+        if (copyDialog != null) copyDialog.dismiss();
+        copyDialog = null;
     }
 
     private void copyDialog(File file) {
-        new AlertDialog.Builder(this)
+        if (!copiesLock.open() || savingCopy) return;
+        copyDialog = new AlertDialog.Builder(this)
                 .setTitle(copyName(file))
                 .setMessage("Save it to a place you choose, such as your files or a drive. This phone's copy stays until you delete it.")
                 .setPositiveButton("Save to\u2026", (dialog, which) -> saveCopy(file))
@@ -1176,10 +1233,12 @@ public class MainActivity extends Activity {
     }
 
     private void askDeleteCopy(File file) {
-        new AlertDialog.Builder(this)
+        if (!copiesLock.open()) return;
+        copyDialog = new AlertDialog.Builder(this)
                 .setTitle("Delete " + copyName(file) + "?")
                 .setMessage("This phone's copy goes for good. What you saved elsewhere, and what's on your Mac, stays.")
                 .setPositiveButton("Delete", (dialog, which) -> {
+                    if (!copiesLock.open()) return;
                     copyFailed = !MicFiles.delete(file);
                     copyMessage = copyFailed ? "Couldn't delete that recording." : null;
                     render();
@@ -1190,12 +1249,15 @@ public class MainActivity extends Activity {
 
     /** Android's own save dialog asks where, so the app needs no permission for any storage. */
     private void saveCopy(File file) {
+        if (!copiesLock.open()) return;
+        copiesLock.saveDialogOpened(SystemClock.elapsedRealtime());
         copyMessage = null;
         copyToSave = file.getName();
         try {
             startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                     .setType("audio/x-wav").putExtra(Intent.EXTRA_TITLE, file.getName()), SAVE_COPY_REQUEST);
         } catch (ActivityNotFoundException e) {
+            copiesLock.saveDialogReturned(SystemClock.elapsedRealtime());
             copyToSave = null;
             copyFailed = true;
             copyMessage = "This phone has no save dialog.";
@@ -1204,6 +1266,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         if (request != SAVE_COPY_REQUEST) return;
+        copiesLock.saveDialogReturned(SystemClock.elapsedRealtime());
         String name = copyToSave;
         copyToSave = null;
         Uri to = result == RESULT_OK && data != null ? data.getData() : null;
@@ -1297,7 +1360,8 @@ public class MainActivity extends Activity {
         TalkService.Status status = TalkService.status;
         boolean paired = host != null;
         boolean form = pairScreen.formShown(paired);
-        watchBack(pairScreen.cancelShown(paired));
+        if (form || status.running) copiesLock.close(); // the copies open from Home alone
+        watchBack(pairScreen.cancelShown(paired) || copiesLock.shown());
         if (form) {
             renderPair(paired);
             showScreen(pairView);
@@ -1339,7 +1403,7 @@ public class MainActivity extends Activity {
             switching = null;
             notice = null;
             renderHome(status, host);
-            showScreen(homeView);
+            showScreen(copiesLock.shown() ? copiesView : homeView);
         }
     }
 
@@ -1460,8 +1524,26 @@ public class MainActivity extends Activity {
         long bytes = 0;
         for (File file : copies) bytes += file.length();
         Ui.shown(copiesRow, !copies.isEmpty());
-        show(copiesValue, copies.size() + ", " + megabytes(bytes));
+        show(copiesSpace, copies.isEmpty() ? "No recordings on this phone."
+                : megabytes(bytes) + " on this phone. Each stays until you delete it.");
         note(copiesNote, savingCopy ? "Saving the recording. Keep the app open." : copyMessage, !savingCopy && copyFailed);
+        note(copiesScreenNote, copiesNote.getText().toString(), !savingCopy && copyFailed);
+        if (!copiesLock.shown() || copies.isEmpty()) dismissCopyDialog();
+        StringBuilder key = new StringBuilder();
+        if (copiesLock.shown()) for (File file : copies) key.append(file.getName()).append(file.length()).append('\n');
+        if (key.toString().equals(shownCopies)) return;
+        shownCopies = key.toString();
+        copiesList.removeAllViews(); // closed, it holds nothing
+        if (!copiesLock.shown()) return;
+        for (File file : copies) {
+            long seconds = MicFiles.seconds(file);
+            LinearLayout card = ui.tappableCard(() -> copyDialog(file));
+            card.addView(ui.text(copyName(file), Ui.SANS_MEDIUM, 17, R.color.text));
+            TextView quiet = ui.muted(String.format(Locale.ROOT, "%d:%02d min, %s", seconds / 60, seconds % 60, megabytes(file.length())));
+            quiet.setTextSize(14);
+            card.addView(quiet, ui.below(2));
+            copiesList.addView(card, ui.below(Ui.SPACE_S + 2));
+        }
     }
 
     private static String megabytes(long bytes) {

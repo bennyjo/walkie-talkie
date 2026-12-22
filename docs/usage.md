@@ -176,11 +176,13 @@ During the call, the app says "This phone is keeping a full-quality copy of your
 
 To get a recording off the phone:
 
-1. On the app's home screen, tap **Mic copies**. The row shows how many there are and the space they take, and it's there only when there are some.
+1. On the app's home screen, tap **Mic copies**, and touch the fingerprint sensor. The row is there only when there are some.
 1. Tap the recording. Each is named by the date and time it began, such as `2026-12-22-153012`, so it's easy to match to the Mac's folder from the same call. The two can differ by a few seconds, or by more if the phone's clock or time zone isn't the Mac's.
-1. Tap **Save to…**, and choose a place in Android's own save dialog, such as your files or a drive. Keep the app open until it says "Saved."
+1. Tap **Save to…**, and choose a place in Android's own save dialog, such as your files or a drive. Coming back from it within two minutes takes no new fingerprint. Keep the app open until it says "Saved."
 
-The phone's copy stays after that. To delete it, tap the recording, then **Delete**. Nothing else in the app deletes one, but removing the app, or clearing its storage in Android's settings, deletes them all.
+**Mic copies** closes when you tap **Done**, go back, or leave the app, and opening it again takes your fingerprint again. A cancelled fingerprint opens nothing. If the pairing has run out, or the phone has no fingerprint set up, it doesn't open until you pair again or add one. The recordings stay.
+
+The phone's copy also stays after you save it elsewhere. To delete it, tap the recording, then **Delete**. Nothing else in the app deletes one, but removing the app, or clearing its storage in Android's settings, deletes them all.
 
 The copy has silence wherever the call sent nothing: while the mic isn't the one you chose, and under the phone's own spoken notices. It's silent while you're [paused](#pause-listening) too. So what comes after stays in place. A reconnect or a change of mic doesn't start a new file or move anything. Through a short drop in the connection, the copy keeps your voice, even where the Mac lost it. After two minutes without the Mac, the gateway has ended the call, so the copy is silent.
 

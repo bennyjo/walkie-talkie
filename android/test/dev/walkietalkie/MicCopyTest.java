@@ -49,6 +49,7 @@ public final class MicCopyTest {
         aFileCutOffAnywhereOpens();
         aFilePlaysWhileItIsStillWritten();
         twoFilesInOneSecondAreTwoFiles();
+        twoFirstFilesAtOnceBothGetTheFolder();
         savingAFileElsewhereCopiesAllOfItOrFails();
         onlyARealFullRateMicCounts();
         for (File made : FOLDERS) {
@@ -321,6 +322,27 @@ public final class MicCopyTest {
         check(total == 600 * 48, "and none replaced another: " + total);
     }
 
+    private static void twoFirstFilesAtOnceBothGetTheFolder() throws Exception {
+        for (int i = 0; i < 300; i++) {
+            MicCopyTest t = new MicCopyTest(() -> PLENTY);
+            java.util.concurrent.CyclicBarrier together = new java.util.concurrent.CyclicBarrier(2);
+            java.util.concurrent.atomic.AtomicReference<Exception> failed = new java.util.concurrent.atomic.AtomicReference<>();
+            Runnable make = () -> {
+                try {
+                    together.await();
+                    t.files.create(0).close();
+                } catch (Exception e) {
+                    failed.set(e);
+                }
+            };
+            Thread other = new Thread(make);
+            other.start();
+            make.run();
+            other.join();
+            check(failed.get() == null && t.files.list().size() == 2, "both files are made: " + failed.get());
+        }
+    }
+
     private static void savingAFileElsewhereCopiesAllOfItOrFails() throws Exception {
         MicCopyTest t = started();
         t.speak(2000, true);
@@ -367,10 +389,9 @@ public final class MicCopyTest {
         }
     }
 
-    /** Tests run far faster than sound, so the writer gets a moment now and then, as it would on a phone. */
-    private int fed;
+    /** Tests run far faster than sound, so they wait for the writer when it's behind, as they'd never have to on a phone. */
     private void settle() throws InterruptedException {
-        if (++fed % 100 == 0) Thread.sleep(2);
+        for (int i = 0; i < 2000 && copy.waiting.size() > MicCopy.MAX_WAITING / 2; i++) Thread.sleep(1);
     }
 
     private static short[] voice() {
