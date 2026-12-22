@@ -24,6 +24,7 @@ import android.os.PowerManager;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.KeyEvent;
+import java.io.File;
 import java.io.IOException;
 import java.util.List;
 import java.util.Objects;
@@ -104,6 +105,8 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
         volatile boolean replying;   // a reply is sounding in the earbuds
         volatile boolean hearing;    // the mic hears someone speak
         volatile String problem;     // what stops the call from working, such as no USB mic, as sentences, or null
+        volatile String copy;        // what the screen says about the mic's copy on this phone, as sentences, or null
+        volatile boolean copyFailed; // that's a problem, not the plain news that there's one
         volatile boolean onSpeaker;  // replies play on the phone's speaker, so talking over them is off
     }
 
@@ -119,6 +122,8 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
     private MicPipe mic;
     private SpeakerPipe speaker;
     private Ducker ducker;
+    private MicCopy copy;            // this call's own copy of the mic, if the Mac says it's saving the call
+    private boolean copyProblemSaid;
     private PhoneVoice voice;
     private boolean started;
     private MicChoice.Plan plan;
@@ -237,7 +242,8 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
         }, SystemClock::elapsedRealtime);
         speaker = new SpeakerPipe(this);
         plan = newPlan();
-        mic = new MicPipe(this, link, speaker, this, savedLeak());
+        copy = new MicCopy(micFiles(this));
+        mic = newMic();
         settleUntil = SystemClock.elapsedRealtime() + ROUTE_SETTLE_MS;
         try {
             callMode();
@@ -279,9 +285,11 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
         status.hearing = false;
         status.problem = null;
         status.onSpeaker = false;
+        status.copy = null;
         getSystemService(NotificationManager.class).cancel(CONFIRM_NOTIFICATION);
         if (voice != null) voice.close();
         if (mic != null) mic.stop();
+        if (copy != null) copy.finish();
         if (plan != null) saveLeak(plan.choice);
         if (speaker != null) speaker.stop();
         leaveCallMode();
@@ -467,7 +475,7 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
                 saveLeak(lastChoice);
                 callMode();
                 speaker.reopen(plan.call, output());
-                mic = new MicPipe(this, link, speaker, this, savedLeak());
+                mic = newMic();
                 mic.start(plan.call, input());
             } catch (RuntimeException e) {
                 Log.e(TAG, "couldn't move the audio: " + e.getClass().getSimpleName());
@@ -482,6 +490,57 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
             speaker.prefer(output());
         }
         checkRoutes();
+    }
+
+    /** The copies of the mic kept on this phone. */
+    static MicFiles micFiles(Context context) {
+        File home = context.getFilesDir();
+        return new MicFiles(new File(home, "mic-copies"), home::getUsableSpace);
+    }
+
+    /** Opened for the copy if this call keeps one. Never for the headphones' mic, which has no full quality to keep. */
+    private MicPipe newMic() {
+        return new MicPipe(this, link, speaker, this, savedLeak(), copy.wanted() && !plan.call ? copy : null);
+    }
+
+    /** The copy starts, or the mic it was opened for gives nothing: the same mic, opened again as newMic decides. */
+    private void reopenMic() {
+        if (!started || plan.call) return;
+        settleUntil = SystemClock.elapsedRealtime() + ROUTE_SETTLE_MS;
+        try {
+            mic.stop();
+            saveLeak(plan.choice);
+            mic = newMic();
+            mic.start(false, input());
+        } catch (RuntimeException e) {
+            Log.e(TAG, "couldn't open the mic again: " + e.getClass().getSimpleName());
+            end("Couldn't open the mic again");
+            return;
+        }
+        mic.watchRoute(routeWatch, main);
+        checkRoutes();
+    }
+
+    /** What the copy is doing, for the screen, and once out loud if it failed. */
+    private void checkCopy() {
+        boolean full = copy.wanted() && mic.checkQuality();
+        if (copy.wanted() && !plan.call && mic.stalled()) {
+            copy.refused(); // so the call gets its mic back the way it always opened it
+            main.post(this::reopenMic);
+        }
+        String problem = copy.problem();
+        if (problem != null && !copyProblemSaid) {
+            copyProblemSaid = true;
+            speaker.warnTone();
+            voice.say("This phone isn't keeping a copy of your mic. The call carries on.");
+        }
+        status.copyFailed = problem != null;
+        if (problem != null) status.copy = problem;
+        else if (!copy.wanted()) status.copy = null;
+        else if (plan.call) status.copy = "The headphones' mic has no full quality, so this phone isn't keeping a copy of it.";
+        else if (full) status.copy = "This phone is keeping a full-quality copy of your mic.";
+        else if (SystemClock.elapsedRealtime() < settleUntil) status.copy = null;
+        else status.copy = "This mic isn't giving full quality, so this phone isn't keeping a copy of it.";
     }
 
     /**
@@ -530,8 +589,10 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
         } else {
             text = link.connected() ? listeningText(plan) : "Connecting to the Mac";
         }
-        announce(spoken);
         status.problem = micOk && !silenced && soundOk ? null : text;
+        announce(spoken);
+        checkCopy();
+        if (copy.keeping()) text += (text.endsWith(".") ? "" : ".") + " This phone keeps a copy of your mic.";
         status.onSpeaker = plan.onSpeaker();
         if (!text.equals(shownText)) {
             shownText = text;
@@ -721,6 +782,11 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
             case "saving":
                 heardSaving(message);
                 break;
+            case "call-saved":
+                // Without a word on pausing, it counts as paused: the copy keeps nothing the Mac might not.
+                if (copy.heard(message.optBoolean("on"), message.optBoolean("paused", true),
+                        SystemClock.elapsedRealtime())) main.post(this::reopenMic);
+                break;
             case "saving-nonce":
                 saveCalls.challenge(message.optString("nonce"), SystemClock.elapsedRealtime());
                 break;
@@ -795,6 +861,7 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
     private void end(String why) {
         if (!started) return;
         status.why = why;
+        copy.finish();
         speaker.warnTone();
         main.postDelayed(this::stopSelf, STOP_AFTER_TONE_MS);
     }
@@ -845,6 +912,7 @@ public class TalkService extends Service implements GatewayLink.Listener, Speake
         status.why = why;
         if (!connected) speaker.releaseHold(); // nobody can answer it now
         if (!connected) saveCalls.lost();
+        copy.link(connected, SystemClock.elapsedRealtime());
         Log.i(TAG, connected ? "connected" : "disconnected");
     }
 

@@ -3,6 +3,8 @@ package dev.walkietalkie;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.ContentResolver;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Insets;
@@ -36,7 +38,9 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
+import java.io.File;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.security.GeneralSecurityException;
 import java.security.Signature;
 import java.util.ArrayList;
@@ -74,6 +78,8 @@ public class MainActivity extends Activity {
     private static final long SWITCH_WAIT_MS = 5000; // for the Mac to ask for the fingerprint, then to move the call
     private static final long FADE_MS = 180;
     private static final String PAIR_AGAIN = "pairAgain";
+    private static final String COPY_TO_SAVE = "copyToSave";
+    private static final int SAVE_COPY_REQUEST = 2;
     private static final String CONNECT_WHY = "Your fingerprint lets this phone talk to that session until you stop.";
     private static final String[] MIC_NAMES = {"USB mic", "Headphones' mic", "Phone's mic"}; // by MicChoice
     private static final String[] MIC_TIPS = {
@@ -88,7 +94,8 @@ public class MainActivity extends Activity {
             + "Talking over a reply is off then, so tap the red dot to stop one.";
 
     private static final String SAVING_TIP = "Off: calls aren't saved. On: each call is saved on your Mac, both sides, "
-            + "as unencrypted audio, until you delete it. A change takes your fingerprint, and applies from the next call.";
+            + "as unencrypted audio, and this phone keeps a full-quality copy of your mic. Both stay until you delete them. "
+            + "A change takes your fingerprint, and applies from the next call.";
 
     private static final String UPDATES_TIP = "Off: an update from your Mac waits for a tap and your fingerprint. "
             + "On: it installs by itself when you open the app, with no fingerprint, so anyone who controls your Mac "
@@ -133,6 +140,9 @@ public class MainActivity extends Activity {
     private TextView homeSavingValue;
     private TextView homeSavingTip;
     private TextView homeSavingNote;
+    private LinearLayout copiesRow;
+    private TextView copiesValue;
+    private TextView copiesNote;
     private TextView homeMicValue;
     private TextView homeTip;
     private TextView pairedLabel;
@@ -151,6 +161,7 @@ public class MainActivity extends Activity {
     private TextView confirmText;
     private TextView talkNote;
     private TextView talkDays;
+    private TextView talkCopyNote;
     private TextView switchLabel;
     private LinearLayout switchList;
     private TextView talkMicValue;
@@ -165,6 +176,14 @@ public class MainActivity extends Activity {
     private TextView detailsToggle;
     private TextView details;
     private boolean detailsOpen;
+
+    // The copies of the mic on this phone. One is moved out at a time, and that outlives a screen.
+    private static volatile boolean savingCopy;
+    private static volatile String copyMessage;
+    private static volatile boolean copyFailed;
+    private List<File> copies = new ArrayList<>();
+    private int copiesSeen = -1;
+    private String copyToSave;  // the file's name, while Android's save dialog is open
 
     private View shownScreen;
     private String shownHome;
@@ -226,11 +245,13 @@ public class MainActivity extends Activity {
         setContentView(root);
         // A theme change or a turn of the phone rebuilds the screen: an open Pair again form stays open.
         if (saved != null && saved.getBoolean(PAIR_AGAIN)) pairScreen.pairAgain();
+        if (saved != null) copyToSave = saved.getString(COPY_TO_SAVE);
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         out.putBoolean(PAIR_AGAIN, pairScreen.cancelShown(Pairing.host(this) != null));
+        out.putString(COPY_TO_SAVE, copyToSave);
     }
 
     // --- building the screens ------------------------------------------------------
@@ -379,6 +400,12 @@ public class MainActivity extends Activity {
         homeSavingNote = ui.note(true);
         content.addView(homeSavingNote, ui.below(Ui.SPACE_M));
 
+        copiesRow = row("Mic copies", this::chooseCopyDialog);
+        copiesValue = (TextView) copiesRow.getChildAt(1);
+        content.addView(copiesRow, ui.below(Ui.SPACE_L));
+        copiesNote = ui.note(false);
+        content.addView(copiesNote, ui.below(Ui.SPACE_M));
+
         // Pushes the footer to the bottom of a short page.
         content.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1f));
         LinearLayout footer = new LinearLayout(this);
@@ -447,6 +474,8 @@ public class MainActivity extends Activity {
         content.addView(talkNote, ui.below(Ui.SPACE_XL));
         talkDays = ui.note(false);
         content.addView(talkDays, ui.below(Ui.SPACE_M));
+        talkCopyNote = ui.note(false);
+        content.addView(talkCopyNote, ui.below(Ui.SPACE_M));
 
         switchLabel = ui.label("Switch to");
         content.addView(switchLabel, ui.below(Ui.SPACE_XXL));
@@ -817,8 +846,9 @@ public class MainActivity extends Activity {
     private void askSaving(SaveCalls.Change change) {
         String title = change.on ? "Turn on saving calls?" : "Turn off saving calls?";
         String why = change.on
-                ? "From the next call, your Mac saves both sides of each call, as unencrypted audio, until you delete it."
-                : "From the next call, calls aren't saved. Calls saved before stay on your Mac.";
+                ? "From the next call, your Mac saves both sides of each call, as unencrypted audio, and this phone keeps a "
+                        + "copy of your mic, until you delete them."
+                : "From the next call, calls aren't saved. What was saved before stays on your Mac and this phone.";
         // The signed change waits in SaveCalls for the screen in front, which sends it as it next draws. A turn of
         // the phone may have rebuilt the screen while the prompt was open: this one then is gone, and so must be
         // its list connection, or it and the new screen's replace each other at the Mac for as long as both live.
@@ -1114,6 +1144,94 @@ public class MainActivity extends Activity {
         render();
     }
 
+    /** The recordings, by when each began, as the Mac names its folders. */
+    private void chooseCopyDialog() {
+        if (savingCopy) return;
+        List<File> files = copies;
+        String[] names = new String[files.size()];
+        for (int i = 0; i < names.length; i++) {
+            long seconds = MicFiles.seconds(files.get(i));
+            names[i] = String.format(Locale.ROOT, "%s\n%d:%02d min, %s", copyName(files.get(i)), seconds / 60, seconds % 60,
+                    megabytes(files.get(i).length()));
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Mic copies")
+                .setItems(names, (dialog, which) -> copyDialog(files.get(which)))
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    private void copyDialog(File file) {
+        new AlertDialog.Builder(this)
+                .setTitle(copyName(file))
+                .setMessage("Save it to a place you choose, such as your files or a drive. This phone's copy stays until you delete it.")
+                .setPositiveButton("Save to\u2026", (dialog, which) -> saveCopy(file))
+                .setNeutralButton("Delete", (dialog, which) -> askDeleteCopy(file))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private static String copyName(File file) {
+        return file.getName().replace("-mic.wav", "");
+    }
+
+    private void askDeleteCopy(File file) {
+        new AlertDialog.Builder(this)
+                .setTitle("Delete " + copyName(file) + "?")
+                .setMessage("This phone's copy goes for good. What you saved elsewhere, and what's on your Mac, stays.")
+                .setPositiveButton("Delete", (dialog, which) -> {
+                    copyFailed = !MicFiles.delete(file);
+                    copyMessage = copyFailed ? "Couldn't delete that recording." : null;
+                    render();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** Android's own save dialog asks where, so the app needs no permission for any storage. */
+    private void saveCopy(File file) {
+        copyMessage = null;
+        copyToSave = file.getName();
+        try {
+            startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("audio/x-wav").putExtra(Intent.EXTRA_TITLE, file.getName()), SAVE_COPY_REQUEST);
+        } catch (ActivityNotFoundException e) {
+            copyToSave = null;
+            copyFailed = true;
+            copyMessage = "This phone has no save dialog.";
+        }
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        if (request != SAVE_COPY_REQUEST) return;
+        String name = copyToSave;
+        copyToSave = null;
+        Uri to = result == RESULT_OK && data != null ? data.getData() : null;
+        if (to == null || name == null || savingCopy) return;
+        File file = null;
+        for (File kept : TalkService.micFiles(this).list()) if (kept.getName().equals(name)) file = kept;
+        if (file == null) return;
+        File from = file;
+        ContentResolver resolver = getApplicationContext().getContentResolver();
+        savingCopy = true;
+        new Thread(() -> {
+            boolean saved = false;
+            try (OutputStream out = resolver.openOutputStream(to, "w")) {
+                if (out != null) {
+                    MicFiles.copy(from, out);
+                    saved = true;
+                }
+            } catch (IOException | RuntimeException e) { // whatever the chosen place's own app throws
+                saved = false;
+                Log.i(TAG, "couldn't save a recording there: " + e.getClass().getSimpleName());
+            }
+            copyFailed = !saved;
+            copyMessage = saved ? "Saved. This phone's copy stays until you delete it."
+                    : "Couldn't save the recording there. This phone still has it. What was saved may be only part of it.";
+            savingCopy = false;
+        }, "walkie-save-copy").start();
+    }
+
     private String speakerRepliesName() {
         return TalkService.speakerReplies(this) ? "On" : "Off";
     }
@@ -1258,6 +1376,7 @@ public class MainActivity extends Activity {
         note(homeDays, pairingOver ? null : daysLeft(browseDays), false);
 
         renderUpdate();
+        renderCopies();
 
         Ui.shown(overCard, pairingOver);
         boolean waiting = !pairingOver && !browseConnected;
@@ -1331,6 +1450,24 @@ public class MainActivity extends Activity {
         Ui.shown(homeSavingTip, renderSaving(homeSavingRow, homeSavingValue, homeSavingNote, settings));
     }
 
+    /** The copies kept on this phone, whether or not the Mac can be reached. */
+    private void renderCopies() {
+        int changes = MicFiles.changes();
+        if (changes != copiesSeen) {
+            copiesSeen = changes;
+            copies = TalkService.micFiles(this).list();
+        }
+        long bytes = 0;
+        for (File file : copies) bytes += file.length();
+        Ui.shown(copiesRow, !copies.isEmpty());
+        show(copiesValue, copies.size() + ", " + megabytes(bytes));
+        note(copiesNote, savingCopy ? "Saving the recording. Keep the app open." : copyMessage, !savingCopy && copyFailed);
+    }
+
+    private static String megabytes(long bytes) {
+        return String.format(Locale.ROOT, "%d MB", (bytes + 999_999) / 1_000_000);
+    }
+
     private void renderTalk(TalkService.Status status) {
         JSONObject row = currentRow(status);
         String name = row != null ? row.optString("name") : status.session;
@@ -1387,6 +1524,7 @@ public class MainActivity extends Activity {
         else if (status.problem != null) note(talkNote, status.problem, true); // whole sentences already
         else note(talkNote, notice, false);
         note(talkDays, daysLeft(status.pairingDays), false);
+        note(talkCopyNote, status.copy, status.copyFailed);
 
         renderSwitchList(status);
         show(talkMicValue, micName(chosenMic()));

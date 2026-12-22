@@ -378,6 +378,7 @@ class Conversation:
         self.phone.send_control({"t": "cut", "gen": self.gen})
         self._send_voices()
         self.sessions_changed()
+        self._tell_call_saved()
 
     def mic_packet(self, packet, number=0):
         samples = self.decoder.decode(packet)
@@ -861,6 +862,7 @@ class Conversation:
         self.readback = None
         self._drop_confirm()
         self._save_paused()
+        self._tell_call_saved()
         self.say(PAUSED if paused else LISTENING)
 
     def _save_paused(self):
@@ -1228,12 +1230,21 @@ class Conversation:
         self.saving_notice = self.saving_repeat_at = None
         if recorder:
             self.saving.finish_call(recorder)
+            self._tell_call_saved()
+
+    def _tell_call_saved(self):
+        """The phone keeps its own copy of the mic only while this says the call is saved, and only what the
+        call's mic track may hold, so nothing said while paused. Told again as the phone comes back, because
+        what it was sent while away is lost."""
+        if self.saving and self.phone.approved:
+            self.phone.send_control({"t": "call-saved", "on": self.recorder is not None, "paused": self.paused})
 
     def _stop_saving(self, error):
         """The call carries on without it."""
         log.warning("stopped saving the call: %s", recording.why(error))
         recorder, self.recorder = self.recorder, None
         recorder.abandon()
+        self._tell_call_saved()
         self._drop_unsent(lambda notice: notice is SAVING)  # it's no longer true
         self._say_saving(SAVING_STOPPED)
 

@@ -78,6 +78,15 @@ change is also spoken: "Saving calls is on from the next call." The call that's 
 started. Nothing else changes the setting here: not the token alone, not a session, and not a
 signature made for anything else, because each kind of signed message starts with its own word.
 
+Whether this call is being saved, in an approved run only: as the phone connects, and when either changes:
+
+    gateway  {"t": "call-saved", "on": B, "paused": P}
+
+The setting above is for the next call, and this is about the one that's on. The phone may keep its own copy
+of the mic only from the first B that's true until one that's false, or the end of the call, and it keeps
+silence while P is true. A phone that hasn't been told keeps nothing, so an older gateway gets no copy, and an
+older app ignores this.
+
 To pair instead, after the challenge:
 
     phone    {"t": "pair-proof", "nonce": C, "key": K, "mac": P}
