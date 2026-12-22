@@ -178,7 +178,7 @@ To get a recording off the phone:
 
 1. On the app's home screen, tap **Mic copies**, and touch the fingerprint sensor. The row is there only when there are some.
 1. Tap the recording. Each is named by the date and time it began, such as `2026-12-22-153012`, so it's easy to match to the Mac's folder from the same call. The two can differ by a few seconds, or by more if the phone's clock or time zone isn't the Mac's.
-1. Tap **Save to…**, and choose a place in Android's own save dialog, such as your files or a drive. Coming back from it within two minutes takes no new fingerprint. Keep the app open until it says "Saved."
+1. Tap **Save to…**, and choose a place in Android's own save dialog, such as your files or a drive. Coming back from it within two minutes takes no new fingerprint. After that, or if Android closed the app in the meantime, nothing is saved, and the app says so: there may be an empty file in the place you chose. Keep the app open until it says "Saved."
 
 **Mic copies** closes when you tap **Done**, go back, or leave the app, and opening it again takes your fingerprint again. A cancelled fingerprint opens nothing. If the pairing has run out, or the phone has no fingerprint set up, it doesn't open until you pair again or add one. The recordings stay.
 

@@ -5,7 +5,8 @@ package dev.walkietalkie;
  * each opening. It closes when the owner closes it, or the app leaves the screen, and then takes a new one.
  *
  * Android's own save dialog, opened from this screen, also takes the app off the screen. The return from it needs
- * no new fingerprint, unless it took so long that someone else may have the phone. The save itself goes on.
+ * no new fingerprint, unless it took so long that someone else may have the phone. Then the screen is closed, and
+ * nothing is saved.
  *
  * One for the whole app, because turning the phone rebuilds the screen, also under an open prompt. That neither
  * opens this nor closes it: the prompt's answer counts for the tap that asked for it, whichever screen is in front.
@@ -65,10 +66,12 @@ final class CopiesLock {
         since = now;
     }
 
-    void saveDialogReturned(long now) {
-        if (state != State.SAVE_DIALOG) return;
+    /** Whether the recording may be written to the place chosen in it: only if the screen is still open. */
+    boolean saveDialogReturned(long now) {
+        if (state != State.SAVE_DIALOG) return false;
         if (now - since <= SAVE_DIALOG_MS) state = State.OPEN;
         else close();
+        return open();
     }
 
     /** The app is in front. If the save dialog is gone without a word, the screen closes. */

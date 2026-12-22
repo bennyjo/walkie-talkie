@@ -126,13 +126,13 @@ public final class CopiesLockTest {
         check(lock.shown() && !lock.open(), "nothing else is saved or deleted under the dialog");
         lock.stopped(false);
         lock.stopped(true); // turned while the dialog was open
-        lock.saveDialogReturned(2000 + CopiesLock.SAVE_DIALOG_MS);
+        check(lock.saveDialogReturned(2000 + CopiesLock.SAVE_DIALOG_MS), "in time, the recording is saved");
         lock.resumed();
         check(lock.open(), "the return from it takes no fingerprint");
         lock.stopped(false);
         closed(lock, "leaving after that closes it as ever");
         lock.saveDialogOpened(3000);
-        lock.saveDialogReturned(3001);
+        check(!lock.saveDialogReturned(3001), "nothing is saved once it's closed");
         closed(lock, "and a dialog's return can't open what's closed");
     }
 
@@ -140,8 +140,14 @@ public final class CopiesLockTest {
         CopiesLock lock = opened();
         lock.saveDialogOpened(2000);
         lock.stopped(false);
-        lock.saveDialogReturned(2001 + CopiesLock.SAVE_DIALOG_MS);
-        closed(lock, "a phone left on the save dialog asks again");
+        check(!lock.saveDialogReturned(2001 + CopiesLock.SAVE_DIALOG_MS), "a late save writes nothing");
+        closed(lock, "and a phone left on the save dialog asks again");
+        lock = opened();
+        lock.saveDialogOpened(2000);
+        lock.stopped(false);
+        lock.close(); // the launcher's icon
+        check(!lock.saveDialogReturned(2001), "nor does one whose screen was closed under the dialog");
+        check(!new CopiesLock().saveDialogReturned(1), "nor one from before Android closed the app");
     }
 
     private static void aSaveDialogThatNeverAnsweredClosesIt() {

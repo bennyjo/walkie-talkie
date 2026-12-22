@@ -579,6 +579,7 @@ public class MainActivity extends Activity {
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         copiesLock.close();
+        render(); // now, so that no frame of the list is drawn after it closed
     }
 
     @Override protected void onStop() {
@@ -1219,6 +1220,7 @@ public class MainActivity extends Activity {
 
     private void copyDialog(File file) {
         if (!copiesLock.open() || savingCopy) return;
+        dismissCopyDialog(); // two recordings tapped at once
         copyDialog = new AlertDialog.Builder(this)
                 .setTitle(copyName(file))
                 .setMessage("Save it to a place you choose, such as your files or a drive. This phone's copy stays until you delete it.")
@@ -1234,6 +1236,7 @@ public class MainActivity extends Activity {
 
     private void askDeleteCopy(File file) {
         if (!copiesLock.open()) return;
+        dismissCopyDialog();
         copyDialog = new AlertDialog.Builder(this)
                 .setTitle("Delete " + copyName(file) + "?")
                 .setMessage("This phone's copy goes for good. What you saved elsewhere, and what's on your Mac, stays.")
@@ -1266,11 +1269,24 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         if (request != SAVE_COPY_REQUEST) return;
-        copiesLock.saveDialogReturned(SystemClock.elapsedRealtime());
+        boolean allowed = copiesLock.saveDialogReturned(SystemClock.elapsedRealtime());
         String name = copyToSave;
         copyToSave = null;
         Uri to = result == RESULT_OK && data != null ? data.getData() : null;
-        if (to == null || name == null || savingCopy) return;
+        if (to != null && name != null && !savingCopy) {
+            if (allowed) {
+                writeCopy(name, to);
+            } else {
+                // The dialog made the file it was asked for. It stays, because it may be one that was there before.
+                copyFailed = true;
+                copyMessage = "Nothing was saved, because Mic copies had closed in the meantime. There may be an empty file "
+                        + "in the place you chose. Open Mic copies and save it again.";
+            }
+        }
+        render(); // now, so that no frame of the list is drawn if it closed
+    }
+
+    private void writeCopy(String name, Uri to) {
         File file = null;
         for (File kept : TalkService.micFiles(this).list()) if (kept.getName().equals(name)) file = kept;
         if (file == null) return;
@@ -1279,7 +1295,7 @@ public class MainActivity extends Activity {
         savingCopy = true;
         new Thread(() -> {
             boolean saved = false;
-            try (OutputStream out = resolver.openOutputStream(to, "w")) {
+            try (OutputStream out = resolver.openOutputStream(to, "wt")) { // t: nothing of a longer file it replaces stays
                 if (out != null) {
                     MicFiles.copy(from, out);
                     saved = true;
