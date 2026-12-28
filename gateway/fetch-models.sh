@@ -9,36 +9,33 @@ RELEASES=https://github.com/k2-fsa/sherpa-onnx/releases/download
 mkdir -p "$MODELS"
 
 # Two runs at once can each see a half-written transcriber and install it. mkdir decides who runs.
-# A killed run leaves the folder; a missing or live pid means a run is in it, and a dead pid does not.
+# A lock folder is a run only when it exists. A full disk can't make one, and that is not a run.
 lock="$MODELS/.fetch-models.lock"
-held=0
-release_lock() {
-  if [ "$held" = 1 ]; then rm -rf "$lock"; fi
+another_download() {
+  echo "Another download is already running. Wait for it to finish, then run this again. If it isn't, remove $lock and run this again." >&2
+  exit 1
 }
-trap release_lock EXIT
-if ! mkdir "$lock" 2>/dev/null; then
-  holder=$(cat "$lock/pid" 2>/dev/null || true)
-  if [ -z "$holder" ] || kill -0 "$holder" 2>/dev/null; then
-    echo "Another download is already running. Wait for it to finish, then run this again." >&2
-    exit 1
-  fi
-  stale="$lock.stale.$$"
-  rm -rf "$stale"
-  mv "$lock" "$stale" 2>/dev/null || {
-    echo "Another download is already running. Wait for it to finish, then run this again." >&2
-    exit 1
-  }
-  rm -rf "$stale"
-  mkdir "$lock" 2>/dev/null || {
-    echo "Another download is already running. Wait for it to finish, then run this again." >&2
-    exit 1
-  }
+if [ -d "$lock" ]; then
+  live=0
+  for piddir in "$lock"/*/; do
+    [ -d "$piddir" ] || continue
+    pid=$(basename "$piddir")
+    case $pid in
+      ''|*[!0-9]*) rmdir "$piddir" 2>/dev/null || true ;;
+      *)
+        if kill -0 "$pid" 2>/dev/null; then live=1; else rmdir "$piddir" 2>/dev/null || true; fi
+        ;;
+    esac
+  done
+  if [ "$live" = 1 ]; then another_download; fi
+  # rmdir fails if another run already took this lock, so only one of two gets past a dead one.
+  rmdir "$lock" 2>/dev/null || another_download
 fi
-# A zero file-size limit raises SIGXFSZ, which would end the script before it can see that nothing needs writing.
-trap '' XFSZ
-echo $$ > "$lock/pid" || true
-trap - XFSZ
-held=1
+if mkdir "$lock" 2>/dev/null; then
+  # A pid folder writes no file, so a file-size limit can't stop the script from saying who holds the lock.
+  mkdir "$lock/$$" 2>/dev/null || rmdir "$lock"
+  if [ -d "$lock/$$" ]; then trap 'rm -rf "$lock"' EXIT; fi
+fi
 
 cannot_write() {
   echo "Couldn't write the download. Free some space, then run this again." >&2
@@ -111,13 +108,8 @@ fi
 rm -f "$MODELS/$PARAKEET.tar.bz2" "$MODELS/$PARAKEET.tar.bz2.part"  # left by an earlier version of this script
 
 KOKORO=kokoro-en-v0_19
-# The old script treated any folder as finished. A cut unpack can leave one damaged file and still look present.
-# The speaker needs all four of these, and each has to hold something.
-kokoro_complete() { # folder
-  [ -s "$1/model.onnx" ] && [ -s "$1/voices.bin" ] && [ -s "$1/tokens.txt" ] &&
-    [ -n "$(ls -A "$1/espeak-ng-data" 2>/dev/null || true)" ]
-}
-if ! kokoro_complete "$MODELS/$KOKORO"; then
+# voices.bin is unpacked last, so a cut anywhere leaves this checksum wrong, or the file missing.
+if ! matches a372c67b056ef0b695c375d39b99630d23fb07ad4c8d87aa32a19a62fca523ad "$MODELS/$KOKORO/voices.bin"; then
   fetch "$RELEASES/tts-models/$KOKORO.tar.bz2" \
     912804855a04745fa77a30be545b3f9a5d15c4d66db00b88cbcd4921df605ac7 "$MODELS/$KOKORO.tar.bz2"
   echo "Unpacking $KOKORO.tar.bz2"

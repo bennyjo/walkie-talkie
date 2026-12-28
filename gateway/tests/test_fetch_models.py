@@ -25,7 +25,7 @@ SPEAKER = "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx"
 def archive():
     data = io.BytesIO()
     with tarfile.open(fileobj=data, mode="w:bz2") as tar:
-        for name in ("model.onnx", "voices.bin", "tokens.txt", "espeak-ng-data/en_dict"):
+        for name in ("model.onnx", "tokens.txt", "espeak-ng-data/en_dict", "voices.bin"):
             entry = tarfile.TarInfo("%s/%s" % (KOKORO, name))
             entry.size = 5
             tar.addfile(entry, io.BytesIO(b"voice"))
@@ -85,13 +85,16 @@ class FetchModelsTest(unittest.TestCase):
         script, hosts = re.subn(r"https://(github\.com|huggingface\.co)/", "http://127.0.0.1:%d/" % self.server.server_port, script)
         self.assertEqual(hosts, 2)
         pins = re.findall(r"\b[0-9a-f]{64}\b", script)
-        self.assertEqual(len(pins), 7)
+        self.assertEqual(len(pins), 8)
         for name, data in self.files.items():
             # The pin is the last checksum before the file's name, or before the variable that holds it.
             shown = name.replace(KOKORO, "$KOKORO")
             pin = re.search(r"\b([0-9a-f]{64})\b[^\n]*" + re.escape(shown), script)
             self.assertIsNotNone(pin, name)
             script = script.replace(pin[1], hashlib.sha256(data).hexdigest())
+        voice = re.search(r"\b([0-9a-f]{64})\b[^\n]*voices\.bin", script)
+        self.assertIsNotNone(voice, "voices.bin")
+        script = script.replace(voice[1], hashlib.sha256(b"voice").hexdigest())
         self.assertFalse([pin for pin in pins if pin in script])
         self.script = os.path.join(folder.name, "fetch-models.sh")
         with open(self.script, "w") as f:
@@ -250,7 +253,8 @@ class FetchModelsTest(unittest.TestCase):
             self.fail("the first download never started")
         second = self.fetch()
         self.assertNotEqual(second.returncode, 0)
-        self.assertIn("Another download is already running. Wait for it to finish, then run this again.", second.stderr)
+        self.assertIn("Another download is already running. Wait for it to finish, then run this again. If it isn't, remove %s and run this again."
+                      % os.path.join(self.models, ".fetch-models.lock"), second.stderr)
         _, err = first.communicate(timeout=60)
         self.assertEqual(first.returncode, 0, err)
         self.assertComplete()
@@ -259,21 +263,44 @@ class FetchModelsTest(unittest.TestCase):
     def test_a_lock_left_by_a_dead_run_does_not_block_the_next(self):
         gone = subprocess.Popen(["/bin/sleep", "0"])
         gone.wait()
-        os.makedirs(os.path.join(self.models, ".fetch-models.lock"))
-        with open(os.path.join(self.models, ".fetch-models.lock", "pid"), "w") as f:
-            f.write("%d\n" % gone.pid)
+        os.makedirs(os.path.join(self.models, ".fetch-models.lock", str(gone.pid)))
         self.assertEqual(self.fetch().returncode, 0)
         self.assertComplete()
         self.assertFalse(os.path.exists(os.path.join(self.models, ".fetch-models.lock")))
 
+    def test_a_lock_with_no_pid_does_not_block_the_next(self):
+        os.makedirs(os.path.join(self.models, ".fetch-models.lock"))
+        self.assertEqual(self.fetch().returncode, 0)
+        self.assertComplete()
+        self.assertFalse(os.path.exists(os.path.join(self.models, ".fetch-models.lock")))
+
+    def test_a_models_folder_that_refuses_new_entries_does_not_claim_another_download(self):
+        self.assertEqual(self.fetch().returncode, 0)
+        os.chmod(self.models, 0o555)
+        self.addCleanup(os.chmod, self.models, 0o755)
+        done = self.fetch()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn("Another download", done.stderr)
+        os.chmod(self.models, 0o755)
+        os.remove(os.path.join(self.models, "silero_vad.onnx"))
+        os.chmod(self.models, 0o555)
+        done = self.fetch()
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("Free some space", done.stderr)
+        self.assertNotIn("Another download", done.stderr)
+
     def test_a_voice_folder_with_one_cut_file_is_not_treated_as_ready(self):
-        os.makedirs(os.path.join(self.models, KOKORO))
-        with open(os.path.join(self.models, KOKORO, "model.onnx"), "wb") as f:
+        folder = os.path.join(self.models, KOKORO)
+        os.makedirs(os.path.join(folder, "espeak-ng-data"))
+        for name in ("model.onnx", "tokens.txt", "espeak-ng-data/en_dict"):
+            with open(os.path.join(folder, name), "wb") as f:
+                f.write(b"voice")
+        with open(os.path.join(folder, "voices.bin"), "wb") as f:
             f.write(b"cut")
         done = self.fetch()
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn(KOKORO + ".tar.bz2", self.names())
-        self.assertEqual(self.read(KOKORO, "model.onnx"), b"voice")
+        self.assertEqual(self.read(KOKORO, "voices.bin"), b"voice")
         self.assertComplete()
 
     def test_an_incomplete_staged_transcriber_is_not_installed_and_says_so(self):
