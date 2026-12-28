@@ -85,6 +85,7 @@ if [ -n "$RUN_TESTS" ]; then
     src/main/dev/walkietalkie/MicChoice.java src/main/dev/walkietalkie/Wav.java test/dev/walkietalkie/MicChoiceTest.java \
     src/main/dev/walkietalkie/OwnSound.java test/dev/walkietalkie/OwnSoundTest.java \
     src/main/dev/walkietalkie/UpdateFlow.java test/dev/walkietalkie/UpdateFlowTest.java \
+    src/main/dev/walkietalkie/UpdateLink.java test/dev/walkietalkie/UpdateLinkTest.java \
     src/main/dev/walkietalkie/SaveCalls.java test/dev/walkietalkie/SaveCallsTest.java \
     src/main/dev/walkietalkie/MicCopy.java src/main/dev/walkietalkie/MicFiles.java test/dev/walkietalkie/MicCopyTest.java \
     src/main/dev/walkietalkie/Downsampler.java test/dev/walkietalkie/DownsamplerTest.java \
@@ -96,6 +97,7 @@ if [ -n "$RUN_TESTS" ]; then
   "$JAVA_HOME/bin/java" -ea -cp out/test dev.walkietalkie.MicChoiceTest
   "$JAVA_HOME/bin/java" -ea -cp out/test dev.walkietalkie.OwnSoundTest
   "$JAVA_HOME/bin/java" -ea -cp out/test dev.walkietalkie.UpdateFlowTest
+  "$JAVA_HOME/bin/java" -ea -cp out/test dev.walkietalkie.UpdateLinkTest
   "$JAVA_HOME/bin/java" -ea -cp out/test dev.walkietalkie.SaveCallsTest
   "$JAVA_HOME/bin/java" -ea -cp out/test dev.walkietalkie.MicCopyTest
   "$JAVA_HOME/bin/java" -ea -cp out/test dev.walkietalkie.DownsamplerTest

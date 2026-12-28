@@ -603,48 +603,56 @@ public class MainActivity extends Activity {
 
     // --- the list, before a call ---------------------------------------------------
 
-    private final GatewayLink.Listener browseListener = new GatewayLink.Listener() {
-        @Override public void onSpeech(int generation, byte[] packet, int offset, int length) { }
+    /**
+     * One listener per connection. opened is filled with that connection before it can report anything,
+     * so a late drop names it and not whichever the screen holds now.
+     */
+    private GatewayLink.Listener browseListener(GatewayLink[] opened) {
+        return new GatewayLink.Listener() {
+            @Override public void onSpeech(int generation, byte[] packet, int offset, int length) { }
 
-        @Override public void onMessage(JSONObject message) {
-            String kind = message.optString("t");
-            if (kind.equals("sessions")) browseSessions = message;
-            if (kind.equals("nonce")) main.post(() -> askStart(message.optString("nonce")));
-            if (kind.equals("update")) main.post(() -> updater.offered(message));
-            if (kind.equals("saving")) TalkService.heardSaving(message);
-            if (kind.equals("saving-nonce")) {
-                TalkService.saveCalls.challenge(message.optString("nonce"), SystemClock.elapsedRealtime());
+            @Override public void onMessage(JSONObject message) {
+                String kind = message.optString("t");
+                if (kind.equals("sessions")) browseSessions = message;
+                if (kind.equals("nonce")) main.post(() -> askStart(message.optString("nonce")));
+                if (kind.equals("update")) main.post(() -> updater.offered(message));
+                if (kind.equals("saving")) TalkService.heardSaving(message);
+                if (kind.equals("saving-nonce")) {
+                    TalkService.saveCalls.challenge(message.optString("nonce"), SystemClock.elapsedRealtime());
+                }
             }
-        }
 
-        @Override public void onUpdate(long at, byte[] bytes) {
-            main.post(() -> updater.flow.data(at, bytes));
-        }
-
-        @Override public void onConnection(boolean connected, String why) {
-            browseConnected = connected;
-            if (why != null) browseWhy = why;
-            if (connected) browseWhy = null;
-            else main.post(updater.flow::lost);
-            if (!connected) TalkService.saveCalls.lost();
-        }
-
-        @Override public void onGatewayReset() { }
-
-        @Override public boolean onLogin(JSONObject answer) {
-            if (answer.optBoolean("expired")) {
-                pairingOver = true;
-                return false;
+            @Override public void onUpdate(long at, byte[] bytes) {
+                main.post(() -> updater.flow.data(at, bytes));
             }
-            browseDays = answer.optInt("days", -1);
-            return true;
-        }
-    };
+
+            @Override public void onConnection(boolean connected, String why) {
+                browseConnected = connected;
+                if (why != null) browseWhy = why;
+                if (connected) browseWhy = null;
+                else main.post(() -> updater.lost(opened[0]));
+                if (!connected) TalkService.saveCalls.lost();
+            }
+
+            @Override public void onGatewayReset() { }
+
+            @Override public boolean onLogin(JSONObject answer) {
+                if (answer.optBoolean("expired")) {
+                    pairingOver = true;
+                    return false;
+                }
+                browseDays = answer.optInt("days", -1);
+                return true;
+            }
+        };
+    }
 
     private void startBrowse(Pairing pairing) {
         browseConnected = false;
         browseSessions = null;
-        browse = new GatewayLink(this, pairing, browseListener);
+        GatewayLink[] opened = new GatewayLink[1];
+        opened[0] = new GatewayLink(this, pairing, browseListener(opened));
+        browse = opened[0];
         updater.use(browse);
         browse.start();
     }
@@ -1130,6 +1138,7 @@ public class MainActivity extends Activity {
                             message = "The fingerprint didn't unlock the key. Try again. " + describe(e);
                             if (cancelled != null) cancelled.run(); // nothing was signed, so whatever waited for it is off
                         }
+                        if (isDestroyed()) stopBrowse(); // the phone was turned: the new screen has its own connection
                         render();
                     }
 
