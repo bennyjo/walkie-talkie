@@ -1873,6 +1873,7 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         cuts = self.cuts()
         self.conversation.phone_message({"t": "hold", "id": 19})
         await self.hear(VOICE, module.OUTPUT_DELAY_SECONDS + 0.4)
+        await self.by_then(lambda: self.cuts() > cuts)  # the words are checked on another thread before the cut
         self.assertEqual(self.cuts(), cuts + 1)
         await self.hear(QUIET, 0.9)
         await self.settle(SPOKEN_SECONDS + module.LEAD_SECONDS)
