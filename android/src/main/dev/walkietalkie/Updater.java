@@ -33,7 +33,6 @@ final class Updater implements UpdateFlow.Phone {
     private final Context context;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final UpdateFlow.App own;
-    private final UpdateLink links = new UpdateLink();
     private GatewayLink link;
     private int session = -1;   // the install Android is working on
     private Intent prompt;      // Android's own prompt, until the screen shows it
@@ -63,23 +62,23 @@ final class Updater implements UpdateFlow.Phone {
     /** The list's connection, which an update comes over. */
     void use(GatewayLink link) {
         this.link = link;
-        links.use(link);
     }
 
     /** That connection has closed. An old screen's doesn't count once a new screen has its own. */
     void drop(GatewayLink closed) {
         if (link != closed) return;
         link = null;
-        links.use(null);
         flow.lost();
     }
 
     /**
-     * The connection reported itself gone. An old screen's doesn't count once a new screen has its own,
-     * or the two keep resetting the download. The link stays: this same connection reconnects.
+     * The connection reported itself gone. Only the one in use counts, so a late report from a screen
+     * that has already closed does not reset a download the new screen is fetching. The link stays:
+     * this same connection reconnects.
      */
     void lost(GatewayLink closed) {
-        links.lost(closed, flow::lost);
+        if (closed == null || link != closed) return;
+        flow.lost();
     }
 
     void offered(JSONObject message) {

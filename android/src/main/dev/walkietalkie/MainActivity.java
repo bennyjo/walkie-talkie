@@ -590,6 +590,9 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         dismissCopyDialog();
+        // A turn destroys this screen before the new one resumes. Closing here means the two list
+        // connections never overlap, so the Mac is not left keeping only the newest of them.
+        stopBrowse();
         super.onDestroy();
     }
 
@@ -603,56 +606,48 @@ public class MainActivity extends Activity {
 
     // --- the list, before a call ---------------------------------------------------
 
-    /**
-     * One listener per connection. opened is filled with that connection before it can report anything,
-     * so a late drop names it and not whichever the screen holds now.
-     */
-    private GatewayLink.Listener browseListener(GatewayLink[] opened) {
-        return new GatewayLink.Listener() {
-            @Override public void onSpeech(int generation, byte[] packet, int offset, int length) { }
+    private final GatewayLink.Listener browseListener = new GatewayLink.Listener() {
+        @Override public void onSpeech(int generation, byte[] packet, int offset, int length) { }
 
-            @Override public void onMessage(JSONObject message) {
-                String kind = message.optString("t");
-                if (kind.equals("sessions")) browseSessions = message;
-                if (kind.equals("nonce")) main.post(() -> askStart(message.optString("nonce")));
-                if (kind.equals("update")) main.post(() -> updater.offered(message));
-                if (kind.equals("saving")) TalkService.heardSaving(message);
-                if (kind.equals("saving-nonce")) {
-                    TalkService.saveCalls.challenge(message.optString("nonce"), SystemClock.elapsedRealtime());
-                }
+        @Override public void onMessage(JSONObject message) {
+            String kind = message.optString("t");
+            if (kind.equals("sessions")) browseSessions = message;
+            if (kind.equals("nonce")) main.post(() -> askStart(message.optString("nonce")));
+            if (kind.equals("update")) main.post(() -> updater.offered(message));
+            if (kind.equals("saving")) TalkService.heardSaving(message);
+            if (kind.equals("saving-nonce")) {
+                TalkService.saveCalls.challenge(message.optString("nonce"), SystemClock.elapsedRealtime());
             }
+        }
 
-            @Override public void onUpdate(long at, byte[] bytes) {
-                main.post(() -> updater.flow.data(at, bytes));
+        @Override public void onUpdate(long at, byte[] bytes) {
+            main.post(() -> updater.flow.data(at, bytes));
+        }
+
+        @Override public void onConnection(boolean connected, String why) {
+            browseConnected = connected;
+            if (why != null) browseWhy = why;
+            if (connected) browseWhy = null;
+            else main.post(() -> updater.lost(browse));
+            if (!connected) TalkService.saveCalls.lost();
+        }
+
+        @Override public void onGatewayReset() { }
+
+        @Override public boolean onLogin(JSONObject answer) {
+            if (answer.optBoolean("expired")) {
+                pairingOver = true;
+                return false;
             }
-
-            @Override public void onConnection(boolean connected, String why) {
-                browseConnected = connected;
-                if (why != null) browseWhy = why;
-                if (connected) browseWhy = null;
-                else main.post(() -> updater.lost(opened[0]));
-                if (!connected) TalkService.saveCalls.lost();
-            }
-
-            @Override public void onGatewayReset() { }
-
-            @Override public boolean onLogin(JSONObject answer) {
-                if (answer.optBoolean("expired")) {
-                    pairingOver = true;
-                    return false;
-                }
-                browseDays = answer.optInt("days", -1);
-                return true;
-            }
-        };
-    }
+            browseDays = answer.optInt("days", -1);
+            return true;
+        }
+    };
 
     private void startBrowse(Pairing pairing) {
         browseConnected = false;
         browseSessions = null;
-        GatewayLink[] opened = new GatewayLink[1];
-        opened[0] = new GatewayLink(this, pairing, browseListener(opened));
-        browse = opened[0];
+        browse = new GatewayLink(this, pairing, browseListener);
         updater.use(browse);
         browse.start();
     }
@@ -872,8 +867,7 @@ public class MainActivity extends Activity {
             fingerprint("Turn on automatic updates?", "Updates from your Mac then install without your fingerprint.",
                     "walkie-automatic-updates", signature -> {
                         TalkService.setAutomaticUpdates(this, true);
-                        if (isDestroyed()) stopBrowse(); // the phone was turned: the new screen has its own connection
-                        else if (!updater.mayInstall()) askToInstall();
+                        if (!isDestroyed() && !updater.mayInstall()) askToInstall();
                     });
         }
         render();
@@ -902,12 +896,9 @@ public class MainActivity extends Activity {
                 ? "From the next call, your Mac saves both sides of each call, as unencrypted audio, and this phone keeps a "
                         + "copy of your mic, until you delete them."
                 : "From the next call, calls aren't saved. What was saved before stays on your Mac and this phone.";
-        // The signed change waits in SaveCalls for the screen in front, which sends it as it next draws. A turn of
-        // the phone may have rebuilt the screen while the prompt was open: this one then is gone, and so must be
-        // its list connection, or it and the new screen's replace each other at the Mac for as long as both live.
+        // The signed change waits in SaveCalls for the screen in front, which sends it as it next draws.
         fingerprint(title, why, change.words, signature -> {
             TalkService.saveCalls.signed(change, signature, SystemClock.elapsedRealtime());
-            if (isDestroyed()) stopBrowse();
         }, () -> TalkService.saveCalls.cancelled(change));
     }
 
@@ -1138,7 +1129,6 @@ public class MainActivity extends Activity {
                             message = "The fingerprint didn't unlock the key. Try again. " + describe(e);
                             if (cancelled != null) cancelled.run(); // nothing was signed, so whatever waited for it is off
                         }
-                        if (isDestroyed()) stopBrowse(); // the phone was turned: the new screen has its own connection
                         render();
                     }
 
@@ -1205,13 +1195,10 @@ public class MainActivity extends Activity {
         if (ask == null) return;
         message = null;
         picked = null;
-        // A turn of the phone may have rebuilt the screen under the prompt: the one in front then draws the copies,
-        // and this one's list connection must go, as in askSaving.
+        // A turn of the phone may have rebuilt the screen under the prompt: the one in front then draws the copies.
         fingerprint("Open Mic copies?", "Your fingerprint opens the recordings of your mic on this phone.",
-                "walkie-mic-copies", signature -> {
-                    copiesLock.accepted(ask, SystemClock.elapsedRealtime());
-                    if (isDestroyed()) stopBrowse();
-                }, () -> copiesLock.refused(ask));
+                "walkie-mic-copies", signature -> copiesLock.accepted(ask, SystemClock.elapsedRealtime()),
+                () -> copiesLock.refused(ask));
         render();
     }
 
