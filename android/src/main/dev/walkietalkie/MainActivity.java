@@ -590,6 +590,9 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         dismissCopyDialog();
+        // A turn destroys this screen before the new one resumes. Closing here means the two list
+        // connections never overlap, so the Mac is not left keeping only the newest of them.
+        stopBrowse();
         super.onDestroy();
     }
 
@@ -625,7 +628,7 @@ public class MainActivity extends Activity {
             browseConnected = connected;
             if (why != null) browseWhy = why;
             if (connected) browseWhy = null;
-            else main.post(updater.flow::lost);
+            else main.post(() -> updater.lost(browse));
             if (!connected) TalkService.saveCalls.lost();
         }
 
@@ -864,8 +867,7 @@ public class MainActivity extends Activity {
             fingerprint("Turn on automatic updates?", "Updates from your Mac then install without your fingerprint.",
                     "walkie-automatic-updates", signature -> {
                         TalkService.setAutomaticUpdates(this, true);
-                        if (isDestroyed()) stopBrowse(); // the phone was turned: the new screen has its own connection
-                        else if (!updater.mayInstall()) askToInstall();
+                        if (!isDestroyed() && !updater.mayInstall()) askToInstall();
                     });
         }
         render();
@@ -894,12 +896,9 @@ public class MainActivity extends Activity {
                 ? "From the next call, your Mac saves both sides of each call, as unencrypted audio, and this phone keeps a "
                         + "copy of your mic, until you delete them."
                 : "From the next call, calls aren't saved. What was saved before stays on your Mac and this phone.";
-        // The signed change waits in SaveCalls for the screen in front, which sends it as it next draws. A turn of
-        // the phone may have rebuilt the screen while the prompt was open: this one then is gone, and so must be
-        // its list connection, or it and the new screen's replace each other at the Mac for as long as both live.
+        // The signed change waits in SaveCalls for the screen in front, which sends it as it next draws.
         fingerprint(title, why, change.words, signature -> {
             TalkService.saveCalls.signed(change, signature, SystemClock.elapsedRealtime());
-            if (isDestroyed()) stopBrowse();
         }, () -> TalkService.saveCalls.cancelled(change));
     }
 
@@ -1196,13 +1195,10 @@ public class MainActivity extends Activity {
         if (ask == null) return;
         message = null;
         picked = null;
-        // A turn of the phone may have rebuilt the screen under the prompt: the one in front then draws the copies,
-        // and this one's list connection must go, as in askSaving.
+        // A turn of the phone may have rebuilt the screen under the prompt: the one in front then draws the copies.
         fingerprint("Open Mic copies?", "Your fingerprint opens the recordings of your mic on this phone.",
-                "walkie-mic-copies", signature -> {
-                    copiesLock.accepted(ask, SystemClock.elapsedRealtime());
-                    if (isDestroyed()) stopBrowse();
-                }, () -> copiesLock.refused(ask));
+                "walkie-mic-copies", signature -> copiesLock.accepted(ask, SystemClock.elapsedRealtime()),
+                () -> copiesLock.refused(ask));
         render();
     }
 

@@ -71,6 +71,16 @@ final class Updater implements UpdateFlow.Phone {
         flow.lost();
     }
 
+    /**
+     * The connection reported itself gone. Only the one in use counts, so a late report from a screen
+     * that has already closed does not reset a download the new screen is fetching. The link stays:
+     * this same connection reconnects.
+     */
+    void lost(GatewayLink closed) {
+        if (closed == null || link != closed) return;
+        flow.lost();
+    }
+
     void offered(JSONObject message) {
         flow.offered(UpdateFlow.Offer.of(message.optLong("code"), message.optString("name"),
                 message.optLong("size"), message.optString("sha256")));
