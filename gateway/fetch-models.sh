@@ -8,34 +8,16 @@ MODELS="${WALKIE_TALKIE_MODELS:-$HOME/.local/share/walkie-talkie/models}"
 RELEASES=https://github.com/k2-fsa/sherpa-onnx/releases/download
 mkdir -p "$MODELS"
 
-# Two runs at once can each see a half-written transcriber and install it. mkdir decides who runs.
-# A lock folder is a run only when it exists. A full disk can't make one, and that is not a run.
+# Two runs at once can each see a half-written transcriber and install it. One link names who holds the lock.
 lock="$MODELS/.fetch-models.lock"
 another_download() {
   echo "Another download is already running. Wait for it to finish, then run this again. If it isn't, remove $lock and run this again." >&2
   exit 1
 }
-if [ -d "$lock" ]; then
-  live=0
-  for piddir in "$lock"/*/; do
-    [ -d "$piddir" ] || continue
-    pid=$(basename "$piddir")
-    case $pid in
-      ''|*[!0-9]*) rmdir "$piddir" 2>/dev/null || true ;;
-      *)
-        if kill -0 "$pid" 2>/dev/null; then live=1; else rmdir "$piddir" 2>/dev/null || true; fi
-        ;;
-    esac
-  done
-  if [ "$live" = 1 ]; then another_download; fi
-  # rmdir fails if another run already took this lock, so only one of two gets past a dead one.
-  rmdir "$lock" 2>/dev/null || another_download
-fi
-if mkdir "$lock" 2>/dev/null; then
-  # A pid folder writes no file, so a file-size limit can't stop the script from saying who holds the lock.
-  mkdir "$lock/$$" 2>/dev/null || rmdir "$lock"
-  if [ -d "$lock/$$" ]; then trap 'rm -rf "$lock"' EXIT; fi
-fi
+holder=$(readlink "$lock" 2>/dev/null || true)
+if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then rm -f "$lock"; fi
+if ln -s "$$" "$lock" 2>/dev/null; then trap 'rm -f "$lock"' EXIT
+elif [ -L "$lock" ] || [ -e "$lock" ]; then another_download; fi
 
 cannot_write() {
   echo "Couldn't write the download. Free some space, then run this again." >&2

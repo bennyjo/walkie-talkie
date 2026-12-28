@@ -263,16 +263,25 @@ class FetchModelsTest(unittest.TestCase):
     def test_a_lock_left_by_a_dead_run_does_not_block_the_next(self):
         gone = subprocess.Popen(["/bin/sleep", "0"])
         gone.wait()
-        os.makedirs(os.path.join(self.models, ".fetch-models.lock", str(gone.pid)))
+        os.makedirs(self.models)
+        os.symlink(str(gone.pid), os.path.join(self.models, ".fetch-models.lock"))
         self.assertEqual(self.fetch().returncode, 0)
         self.assertComplete()
-        self.assertFalse(os.path.exists(os.path.join(self.models, ".fetch-models.lock")))
+        self.assertFalse(os.path.lexists(os.path.join(self.models, ".fetch-models.lock")))
 
-    def test_a_lock_with_no_pid_does_not_block_the_next(self):
-        os.makedirs(os.path.join(self.models, ".fetch-models.lock"))
-        self.assertEqual(self.fetch().returncode, 0)
-        self.assertComplete()
-        self.assertFalse(os.path.exists(os.path.join(self.models, ".fetch-models.lock")))
+    def test_a_start_that_loses_the_lock_to_a_live_run_stops(self):
+        holder = subprocess.Popen(["/bin/sleep", "30"])
+        self.addCleanup(lambda: (holder.kill(), holder.wait()))
+        stand_in = os.path.join(os.path.dirname(self.models), "bin")
+        os.makedirs(stand_in)
+        with open(os.path.join(stand_in, "ln"), "w") as f:
+            f.write("#!/bin/sh\nif [ \"$1\" = -s ]; then /bin/ln -s %d \"$3\"; fi\nexec /bin/ln \"$@\"\n" % holder.pid)
+        os.chmod(os.path.join(stand_in, "ln"), 0o755)
+        done = self.fetch(path=stand_in + ":" + os.environ["PATH"])
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("Another download is already running. Wait for it to finish, then run this again. If it isn't, remove %s and run this again."
+                      % os.path.join(self.models, ".fetch-models.lock"), done.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.models, PARAKEET)))
 
     def test_a_models_folder_that_refuses_new_entries_does_not_claim_another_download(self):
         self.assertEqual(self.fetch().returncode, 0)
