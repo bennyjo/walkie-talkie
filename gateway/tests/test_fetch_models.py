@@ -12,6 +12,7 @@ import subprocess
 import tarfile
 import tempfile
 import threading
+import time
 import unittest
 
 SCRIPT = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "fetch-models.sh"))
@@ -24,7 +25,7 @@ SPEAKER = "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx"
 def archive():
     data = io.BytesIO()
     with tarfile.open(fileobj=data, mode="w:bz2") as tar:
-        for name in ("model.onnx", "voices.bin", "espeak-ng-data/en_dict"):
+        for name in ("model.onnx", "voices.bin", "tokens.txt", "espeak-ng-data/en_dict"):
             entry = tarfile.TarInfo("%s/%s" % (KOKORO, name))
             entry.size = 5
             tar.addfile(entry, io.BytesIO(b"voice"))
@@ -115,6 +116,7 @@ class FetchModelsTest(unittest.TestCase):
             self.assertEqual(self.read(PARAKEET, name), self.files[name])
         self.assertEqual(sorted(os.listdir(os.path.join(self.models, PARAKEET))), sorted(PARAKEET_FILES))
         self.assertEqual(self.read(KOKORO, "espeak-ng-data", "en_dict"), b"voice")
+        self.assertEqual(self.read(KOKORO, "tokens.txt"), b"voice")
         for name in (SPEAKER, "silero_vad.onnx"):
             self.assertEqual(self.read(name), self.files[name])
 
@@ -224,8 +226,93 @@ class FetchModelsTest(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(self.models, ".%s.new" % KOKORO, KOKORO, "half-written")))
         self.assertEqual(self.fetch().returncode, 0)
         self.assertEqual(self.names(), ["silero_vad.onnx", SPEAKER])    # the archive was whole, so it isn't fetched again
-        self.assertEqual(sorted(os.listdir(os.path.join(self.models, KOKORO))), ["espeak-ng-data", "model.onnx", "voices.bin"])
+        self.assertEqual(sorted(os.listdir(os.path.join(self.models, KOKORO))),
+                         ["espeak-ng-data", "model.onnx", "tokens.txt", "voices.bin"])
         self.assertComplete()
+
+    def test_a_second_download_at_the_same_time_installs_nothing_of_its_own(self):
+        stand_in = os.path.join(os.path.dirname(self.models), "bin")
+        os.makedirs(stand_in)
+        with open(os.path.join(stand_in, "curl"), "w") as f:
+            f.write('#!/bin/sh\ntouch "$HOME/curl-started"\nsleep 2\nexec /usr/bin/curl "$@"\n')
+        os.chmod(os.path.join(stand_in, "curl"), 0o755)
+        env = {"PATH": stand_in + ":" + os.environ["PATH"], "HOME": os.path.dirname(self.models),
+               "WALKIE_TALKIE_MODELS": self.models}
+        first = subprocess.Popen(["/bin/bash", self.script], env=env, stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.addCleanup(first.kill)
+        started = os.path.join(os.path.dirname(self.models), "curl-started")
+        for _ in range(50):
+            if os.path.exists(started):
+                break
+            time.sleep(0.05)
+        else:
+            self.fail("the first download never started")
+        second = self.fetch()
+        self.assertNotEqual(second.returncode, 0)
+        self.assertIn("Another download is already running. Wait for it to finish, then run this again.", second.stderr)
+        _, err = first.communicate(timeout=60)
+        self.assertEqual(first.returncode, 0, err)
+        self.assertComplete()
+        self.assertFalse(os.path.exists(os.path.join(self.models, ".fetch-models.lock")))
+
+    def test_a_lock_left_by_a_dead_run_does_not_block_the_next(self):
+        gone = subprocess.Popen(["/bin/sleep", "0"])
+        gone.wait()
+        os.makedirs(os.path.join(self.models, ".fetch-models.lock"))
+        with open(os.path.join(self.models, ".fetch-models.lock", "pid"), "w") as f:
+            f.write("%d\n" % gone.pid)
+        self.assertEqual(self.fetch().returncode, 0)
+        self.assertComplete()
+        self.assertFalse(os.path.exists(os.path.join(self.models, ".fetch-models.lock")))
+
+    def test_a_voice_folder_with_one_cut_file_is_not_treated_as_ready(self):
+        os.makedirs(os.path.join(self.models, KOKORO))
+        with open(os.path.join(self.models, KOKORO, "model.onnx"), "wb") as f:
+            f.write(b"cut")
+        done = self.fetch()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn(KOKORO + ".tar.bz2", self.names())
+        self.assertEqual(self.read(KOKORO, "model.onnx"), b"voice")
+        self.assertComplete()
+
+    def test_an_incomplete_staged_transcriber_is_not_installed_and_says_so(self):
+        self.assertEqual(self.fetch().returncode, 0)
+        with open(os.path.join(self.models, PARAKEET, "encoder.int8.onnx"), "wb") as f:
+            f.write(b"keep-me")
+        stand_in = os.path.join(os.path.dirname(self.models), "bin")
+        os.makedirs(stand_in)
+        with open(os.path.join(stand_in, "curl"), "w") as f:
+            f.write("""#!/bin/sh
+/usr/bin/curl "$@"
+out=
+prev=
+for arg in "$@"; do
+  if [ "$prev" = "-o" ]; then out=$arg; fi
+  prev=$arg
+done
+dir=$(dirname "$out")
+# The file is still the .part when curl returns. The other three are already in place by then.
+if [ "$out" = "$dir/tokens.txt.part" ] && [ -f "$dir/encoder.int8.onnx" ] && [ -f "$dir/decoder.int8.onnx" ] && [ -f "$dir/joiner.int8.onnx" ]; then
+  rm -f "$dir/encoder.int8.onnx"
+fi
+""")
+        os.chmod(os.path.join(stand_in, "curl"), 0o755)
+        done = self.fetch(path=stand_in + ":" + os.environ["PATH"])
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("The transcriber download isn't complete, so it wasn't installed.", done.stderr)
+        self.assertEqual(self.read(PARAKEET, "encoder.int8.onnx"), b"keep-me")
+
+    def test_a_write_failure_says_to_free_some_space(self):
+        stand_in = os.path.join(os.path.dirname(self.models), "bin")
+        os.makedirs(stand_in)
+        with open(os.path.join(stand_in, "curl"), "w") as f:
+            f.write("#!/bin/sh\nexit 23\n")
+        os.chmod(os.path.join(stand_in, "curl"), 0o755)
+        done = self.fetch(path=stand_in + ":" + os.environ["PATH"])
+        self.assertEqual(done.returncode, 23)
+        self.assertIn("Free some space, then run this again.", done.stderr)
+        self.assertNotIn("Models are ready", done.stdout)
 
 
 if __name__ == "__main__":

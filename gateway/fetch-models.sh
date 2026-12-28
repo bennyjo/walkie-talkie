@@ -8,6 +8,43 @@ MODELS="${WALKIE_TALKIE_MODELS:-$HOME/.local/share/walkie-talkie/models}"
 RELEASES=https://github.com/k2-fsa/sherpa-onnx/releases/download
 mkdir -p "$MODELS"
 
+# Two runs at once can each see a half-written transcriber and install it. mkdir decides who runs.
+# A killed run leaves the folder; a missing or live pid means a run is in it, and a dead pid does not.
+lock="$MODELS/.fetch-models.lock"
+held=0
+release_lock() {
+  if [ "$held" = 1 ]; then rm -rf "$lock"; fi
+}
+trap release_lock EXIT
+if ! mkdir "$lock" 2>/dev/null; then
+  holder=$(cat "$lock/pid" 2>/dev/null || true)
+  if [ -z "$holder" ] || kill -0 "$holder" 2>/dev/null; then
+    echo "Another download is already running. Wait for it to finish, then run this again." >&2
+    exit 1
+  fi
+  stale="$lock.stale.$$"
+  rm -rf "$stale"
+  mv "$lock" "$stale" 2>/dev/null || {
+    echo "Another download is already running. Wait for it to finish, then run this again." >&2
+    exit 1
+  }
+  rm -rf "$stale"
+  mkdir "$lock" 2>/dev/null || {
+    echo "Another download is already running. Wait for it to finish, then run this again." >&2
+    exit 1
+  }
+fi
+# A zero file-size limit raises SIGXFSZ, which would end the script before it can see that nothing needs writing.
+trap '' XFSZ
+echo $$ > "$lock/pid" || true
+trap - XFSZ
+held=1
+
+cannot_write() {
+  echo "Couldn't write the download. Free some space, then run this again." >&2
+  exit 23
+}
+
 matches() { # sha256 path
   [ -f "$2" ] && echo "$1  $2" | shasum -a 256 -c --status
 }
@@ -21,10 +58,16 @@ fetch() { # url sha256 path
     case $failed in
       0) ;;
       33) rm -f "$path.part" ;;   # the server can't carry on from there, so start over
+      23) cannot_write ;;          # the disk filled up while this part was coming
       *) exit "$failed" ;;        # such as no network, or a busy server: keep what came
     esac
   fi
-  [ -s "$path.part" ] || curl -fL --retry 3 -o "$path.part" "$url"
+  if [ ! -s "$path.part" ]; then
+    failed=0
+    curl -fL --retry 3 -o "$path.part" "$url" || failed=$?
+    if [ "$failed" -eq 23 ]; then cannot_write; fi
+    if [ "$failed" -ne 0 ]; then exit "$failed"; fi
+  fi
   if ! matches "$sha" "$path.part"; then
     rm -f "$path.part"
     echo "Checksum mismatch for $(basename "$path"), so it wasn't installed. Run this again. If it goes on, the file changed at its source." >&2
@@ -58,20 +101,30 @@ if ! parakeet_complete "$MODELS/$PARAKEET"; then
   for file in "${PARAKEET_FILES[@]}"; do
     fetch "$PARAKEET_URL/${file#*:}" "${file%%:*}" "$MODELS/.$PARAKEET.new/${file#*:}"
   done
-  parakeet_complete "$MODELS/.$PARAKEET.new" || exit 1  # the folder in use goes only once there's a checked one
+  if ! parakeet_complete "$MODELS/.$PARAKEET.new"; then
+    echo "The transcriber download isn't complete, so it wasn't installed. Run this again." >&2
+    exit 1
+  fi
   rm -rf "${MODELS:?}/$PARAKEET"
   mv "$MODELS/.$PARAKEET.new" "$MODELS/$PARAKEET"
 fi
 rm -f "$MODELS/$PARAKEET.tar.bz2" "$MODELS/$PARAKEET.tar.bz2.part"  # left by an earlier version of this script
 
 KOKORO=kokoro-en-v0_19
-if [ ! -d "$MODELS/$KOKORO" ]; then
+# The old script treated any folder as finished. A cut unpack can leave one damaged file and still look present.
+# The speaker needs all four of these, and each has to hold something.
+kokoro_complete() { # folder
+  [ -s "$1/model.onnx" ] && [ -s "$1/voices.bin" ] && [ -s "$1/tokens.txt" ] &&
+    [ -n "$(ls -A "$1/espeak-ng-data" 2>/dev/null || true)" ]
+}
+if ! kokoro_complete "$MODELS/$KOKORO"; then
   fetch "$RELEASES/tts-models/$KOKORO.tar.bz2" \
     912804855a04745fa77a30be545b3f9a5d15c4d66db00b88cbcd4921df605ac7 "$MODELS/$KOKORO.tar.bz2"
   echo "Unpacking $KOKORO.tar.bz2"
   rm -rf "$MODELS/.$KOKORO.new"
   mkdir "$MODELS/.$KOKORO.new"
   tar xjf "$MODELS/$KOKORO.tar.bz2" -C "$MODELS/.$KOKORO.new"
+  rm -rf "${MODELS:?}/$KOKORO"
   mv "$MODELS/.$KOKORO.new/$KOKORO" "$MODELS/$KOKORO"
   rmdir "$MODELS/.$KOKORO.new"
 fi

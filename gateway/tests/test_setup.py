@@ -151,8 +151,27 @@ class SetupTest(unittest.TestCase):
         self.download = 1
         code, out = self.set_up()
         self.assertEqual((code, len(self.steps)), (1, 1))
+        self.assertIn("Free some space if the disk is full", out)
         self.assertIn("Run this again to carry on", out)
         self.assertFalse(os.path.exists(security.connect_config_path()))
+
+    def test_a_login_emptied_by_hand_is_not_added_back_when_it_was_removed(self):
+        run("install", "--login", self.default)
+        path = security.connect_config_path()
+        config = self.config()
+        config["removed"] = config.pop("logins")
+        with open(path, "w") as f:
+            json.dump(config, f)
+        mod = os.path.join(self.default, "skills", "walk-voice")
+        for folder, _, _ in os.walk(mod):
+            os.chmod(folder, stat.S_IRWXU)
+        os.remove(os.path.join(mod, "hooks", "register.js"))
+        code, out = self.set_up()
+        self.assertEqual((code, self.steps), (1, []))
+        self.assertIn("A login you removed isn't added back.", out)
+        self.assertNotIn("logins", self.config())
+        self.assertEqual(list(self.config()["removed"]), [self.default])
+        self.assertFalse(self.installed(self.default))
 
     def test_with_nobody_at_the_keyboard_it_shows_no_code(self):
         with mock.patch("builtins.input", side_effect=EOFError):

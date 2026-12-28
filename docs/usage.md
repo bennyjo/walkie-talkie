@@ -153,7 +153,7 @@ Turning it off takes your fingerprint too, so someone holding your unlocked phon
 
 The gateway reads the setting as each call starts, with no restart, and keeps it until you change it. A call that's on when you change it stays as it started, whether you change it at the Mac or in the app.
 
-While it's on, you hear "This call is being saved on your Mac." near the start of every call. If a tap or your voice cuts the notice off, it comes again after your next message, or after about five quiet seconds. With no headphones, and replies not set to play on the phone's speaker, the phone plays none of the gateway's notices, so you don't hear this one, and the call is still saved. **Save calls** in the app shows the setting, but not whether the call that's on now started with it. See [Speaker replies](#speaker-replies). A switch to another session stays in the same saved call.
+While it's on, you hear "This call is being saved on your Mac." near the start of every call. If a tap or your voice cuts the notice off, it comes again after your next message, or after about five quiet seconds. After speech that isn't a message, that wait is about seven seconds, because the gateway first waits about two seconds to see whether the speech has ended. With no Bluetooth headphones, and replies not set to play on the phone's speaker, the phone plays none of the gateway's notices. Wired headphones do the same, and so does the USB mic unless **Speaker replies** is on. You don't hear this notice, and the call is still saved. **Save calls** in the app shows the setting, but not whether the call that's on now started with it. See [Speaker replies](#speaker-replies). A switch to another session stays in the same saved call.
 
 Each call gets its own folder, named by the date and time it started, in `~/.local/state/walkie-talkie/calls/`:
 
@@ -392,6 +392,7 @@ You can also ask by voice. Say something like "talk slower from now on" or "keep
 | Pairing says "That didn't work. Check the address and the letters" | If a letter is wrong, fix it and tap **Pair** again. The code runs out after two minutes, after three tries, or once used. For a new one, press Ctrl+C on the Mac and run the same command again. If a fresh code fails too, check the address, turn off any other VPN on the phone, and check that Tailscale is connected there |
 | The app says "Connecting to the Mac" | Check Tailscale on both ends, and that the gateway is running |
 | The app says "Can't reach your Mac" | Turn off any VPN that blocks Tailscale, check Tailscale on both ends, and check the Mac is awake, with its lid open |
+| The phone never connects, and macOS asked whether to allow incoming connections | The Mac's firewall is asking about Python. The Python that uv runs isn't signed as a developer app, which is what raises that question. Choose Allow. Deny blocks the phone |
 | The app says "Tailscale isn't connected on this phone" | The phone has no VPN network, so the app sends nothing. Connect Tailscale on the phone |
 | The app says "Your Mac's answer didn't prove it's your Mac" | The gateway answered with another token, or the gateway is older than the app. Update both, then tap **Pair again** if it goes on. An app older than the gateway says "Can't reach your Mac" instead: update the app |
 | The app says "the gateway isn't running" | Start it on the Mac |
