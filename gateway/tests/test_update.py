@@ -523,6 +523,7 @@ class ServeTest(unittest.TestCase):
         self.assertEqual((seen["offer"]["code"], seen["offer"]["size"]), (9, len(APP)))
         self.assertEqual(seen["answer"][2], {"busy": True})     # the pairing window was still open
         execv.assert_called_once_with(self.program, [self.program, *options[:-1]])   # no --pair
+        self.assertIn("enter the address 127.0.0.1 and the code", out)
         self.assertFalse(os.path.exists(os.path.join(self.state, "mod.sock")))
 
 

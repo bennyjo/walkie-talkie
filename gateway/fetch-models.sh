@@ -8,6 +8,22 @@ MODELS="${WALKIE_TALKIE_MODELS:-$HOME/.local/share/walkie-talkie/models}"
 RELEASES=https://github.com/k2-fsa/sherpa-onnx/releases/download
 mkdir -p "$MODELS"
 
+# Two runs at once can each see a half-written transcriber and install it. One link names who holds the lock.
+lock="$MODELS/.fetch-models.lock"
+another_download() {
+  echo "Another download is already running. Wait for it to finish, then run this again. If it isn't, remove $lock and run this again." >&2
+  exit 1
+}
+holder=$(readlink "$lock" 2>/dev/null || true)
+if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then rm -f "$lock"; fi
+if ln -s "$$" "$lock" 2>/dev/null; then trap 'rm -f "$lock"' EXIT
+elif [ -L "$lock" ] || [ -e "$lock" ]; then another_download; fi
+
+cannot_write() {
+  echo "Couldn't write the download. Free some space, then run this again." >&2
+  exit 23
+}
+
 matches() { # sha256 path
   [ -f "$2" ] && echo "$1  $2" | shasum -a 256 -c --status
 }
@@ -21,10 +37,16 @@ fetch() { # url sha256 path
     case $failed in
       0) ;;
       33) rm -f "$path.part" ;;   # the server can't carry on from there, so start over
+      23) cannot_write ;;          # the disk filled up while this part was coming
       *) exit "$failed" ;;        # such as no network, or a busy server: keep what came
     esac
   fi
-  [ -s "$path.part" ] || curl -fL --retry 3 -o "$path.part" "$url"
+  if [ ! -s "$path.part" ]; then
+    failed=0
+    curl -fL --retry 3 -o "$path.part" "$url" || failed=$?
+    if [ "$failed" -eq 23 ]; then cannot_write; fi
+    if [ "$failed" -ne 0 ]; then exit "$failed"; fi
+  fi
   if ! matches "$sha" "$path.part"; then
     rm -f "$path.part"
     echo "Checksum mismatch for $(basename "$path"), so it wasn't installed. Run this again. If it goes on, the file changed at its source." >&2
@@ -58,20 +80,25 @@ if ! parakeet_complete "$MODELS/$PARAKEET"; then
   for file in "${PARAKEET_FILES[@]}"; do
     fetch "$PARAKEET_URL/${file#*:}" "${file%%:*}" "$MODELS/.$PARAKEET.new/${file#*:}"
   done
-  parakeet_complete "$MODELS/.$PARAKEET.new" || exit 1  # the folder in use goes only once there's a checked one
+  if ! parakeet_complete "$MODELS/.$PARAKEET.new"; then
+    echo "The transcriber download isn't complete, so it wasn't installed. Run this again." >&2
+    exit 1
+  fi
   rm -rf "${MODELS:?}/$PARAKEET"
   mv "$MODELS/.$PARAKEET.new" "$MODELS/$PARAKEET"
 fi
 rm -f "$MODELS/$PARAKEET.tar.bz2" "$MODELS/$PARAKEET.tar.bz2.part"  # left by an earlier version of this script
 
 KOKORO=kokoro-en-v0_19
-if [ ! -d "$MODELS/$KOKORO" ]; then
+# voices.bin is unpacked last, so a cut anywhere leaves this checksum wrong, or the file missing.
+if ! matches a372c67b056ef0b695c375d39b99630d23fb07ad4c8d87aa32a19a62fca523ad "$MODELS/$KOKORO/voices.bin"; then
   fetch "$RELEASES/tts-models/$KOKORO.tar.bz2" \
     912804855a04745fa77a30be545b3f9a5d15c4d66db00b88cbcd4921df605ac7 "$MODELS/$KOKORO.tar.bz2"
   echo "Unpacking $KOKORO.tar.bz2"
   rm -rf "$MODELS/.$KOKORO.new"
   mkdir "$MODELS/.$KOKORO.new"
   tar xjf "$MODELS/$KOKORO.tar.bz2" -C "$MODELS/.$KOKORO.new"
+  rm -rf "${MODELS:?}/$KOKORO"
   mv "$MODELS/.$KOKORO.new/$KOKORO" "$MODELS/$KOKORO"
   rmdir "$MODELS/.$KOKORO.new"
 fi

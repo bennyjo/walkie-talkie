@@ -1256,6 +1256,7 @@ class Conversation:
         """A cut mustn't hide that the call is being saved, or that it no longer is. But whoever cut it is about
         to talk, and a notice would be in their way, and count as a reply they haven't heard."""
         if self.saving_notice:
+            self.saving_notice_ends = math.inf  # what was cut never counts as heard, even after its end time
             self.saving_repeat_at = self.clock() + SAVING_REPEAT_SECONDS
 
     def _check_saving_notice(self):

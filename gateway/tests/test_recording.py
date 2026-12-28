@@ -610,6 +610,67 @@ class SavedCallTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("unheard", order)
         self.assertEqual(self.said[-1], SAVING)
 
+    async def test_a_second_cut_after_the_notice_would_have_ended_still_brings_it_back(self):
+        self.quickly()
+        recording.turn(self.state, True)
+        self.call()
+        await self.by_then(lambda: self.conversation.saving_notice_ends < float("inf"))
+        self.said.clear()
+        self.conversation.phone_message({"t": "tap", "gen": 0})
+        await asyncio.sleep(0.5)
+        self.conversation.phone_message({"t": "tap", "gen": 0})
+        await self.by_then(lambda: self.said)
+        self.assertEqual(self.said, [SAVING])
+
+    async def test_the_notice_follows_the_next_message_even_when_the_quiet_wait_is_long(self):
+        for place, name, value in ((turns, "END_HOLD", 0.6), (turns, "THINKING_HOLD", 0.8),
+                                   (module, "SAVING_REPEAT_SECONDS", 30), (module, "SAVE_SECONDS", 0.05)):
+            patch = mock.patch.object(place, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        recording.turn(self.state, True)
+        self.call()
+        await asyncio.sleep(0.3)
+        self.conversation.phone_message({"t": "tap", "gen": 0})
+        self.said.clear()
+        await self.hear(VOICE, 1.2)
+        await self.hear(QUIET, 1.2)
+        self.assertEqual(self.said, [SAVING])
+
+    async def test_a_call_that_ends_with_a_repeat_planned_says_nothing_more_about_saving(self):
+        self.quickly()
+        recording.turn(self.state, True)
+        self.call()
+        await asyncio.sleep(0.2)
+        self.conversation.phone_message({"t": "tap", "gen": 0})
+        self.assertIsNotNone(self.conversation.saving_repeat_at)
+        self.said.clear()
+        self.hang_up()
+        await asyncio.sleep(1)
+        self.assertEqual(self.said, [])
+
+    async def test_the_stopped_notice_is_made_before_a_sentence_still_waiting(self):
+        recording.turn(self.state, True)
+        self.call()
+        gate, started = threading.Event(), threading.Event()
+        speech = self.conversation.speech
+
+        def blocked(text, voice, speed=1.0, gap=0.0):
+            if text == "waiting reply":
+                started.set()
+                gate.wait(5)
+            return ToneSpeech.synthesize(speech, text, voice, speed, gap)
+
+        self.conversation.speech.synthesize = blocked
+        self.conversation.say("waiting reply")
+        await self.by_then(started.is_set)
+        self.conversation.say("second sentence")
+        self.conversation._stop_saving(recording.SavingError("the disk is nearly full"))
+        try:
+            self.assertEqual([unit[0] for unit in self.conversation.say_queue], [SAVING_STOPPED, "second sentence"])
+        finally:
+            gate.set()
+
     async def test_the_notice_comes_again_if_the_owner_talked_over_it(self):
         recording.turn(self.state, True)
         self.call()

@@ -16,7 +16,7 @@ People install each release over the last one, so every release must be signed w
    VERSION=0.2.0
    export WALKIE_KEYSTORE=/path/to/release-key.jks
    git fetch origin && git checkout --detach origin/main && git status --short
-   rm -f android/out/walkie-talkie.apk*
+   rm -f android/out/walkie-talkie.apk android/out/walkie-talkie.apk.version android/out/walkie-talkie.apk.sha256
    ls "$WALKIE_KEYSTORE" "$WALKIE_KEYSTORE.password" && android/build.sh && cat android/out/walkie-talkie.apk.version
    ```
 

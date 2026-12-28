@@ -248,7 +248,7 @@ def set_up(args):
     if not os.path.isfile(script):
         raise SystemExit("There's no %s. Run this command from a checkout of the repository." % os.path.normpath(script))
     if subprocess.run([script], env={**os.environ, "WALKIE_TALKIE_MODELS": args.models}, stdin=subprocess.DEVNULL).returncode:
-        raise SystemExit("The speech models didn't all download. Run this again to carry on from there.")
+        raise SystemExit("The speech models didn't all download. Free some space if the disk is full. Run this again to carry on from there.")
 
     print("\n2. The mod, in Claude Code", flush=True)
     install(logins, [], [])
@@ -270,9 +270,14 @@ def set_up(args):
 def _setup_logins(given):
     """The logins to install into, after saying which. Only a first setup picks one by itself: after that, the
     logins that may connect are the owner's choice, so a login they left out or removed isn't added unasked."""
-    installed = list(_deny_lists(_read_config(security.connect_config_path()).get("logins")))
+    config = _read_config(security.connect_config_path())
+    installed = list(_deny_lists(config.get("logins")))
+    removed = list(_deny_lists(config.get("removed")))
     current = _path(os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude")
     named = [_login_dir(login) for login in given]
+    if not named and not installed and removed:
+        raise SystemExit("No Claude Code login is set up. A login you removed isn't added back. "
+                         "To add one, run this again with --login FOLDER.")
     if not named and installed:
         print("Claude Code logins already set up: %s." % ", ".join(installed), flush=True)
         if current not in installed:
