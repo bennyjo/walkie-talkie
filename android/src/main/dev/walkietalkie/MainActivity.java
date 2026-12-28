@@ -1383,7 +1383,8 @@ public class MainActivity extends Activity {
         if (status.pairingOver) pairingOver = true;
         if (status.running) {
             // After a turn at the Connect prompt, the screen that asked starts the call, and this one has opened a
-            // list connection since. Left open, it would log in again, which ends the call.
+            // list connection since. The call's login drops it, and GatewayLink logs in again after 500 ms, which
+            // would end the call. So REFRESH_MS, the longest this takes to notice the call, must not be longer.
             stopBrowse();
         } else if (resumed && browse == null && !pairingOver) {
             Pairing pairing = Pairing.load(this);
