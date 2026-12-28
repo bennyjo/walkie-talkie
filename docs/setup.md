@@ -23,7 +23,7 @@ It checks that Tailscale is connected and that no gateway is running, and then r
 1. `walkie-gateway install` puts the mod into a Claude Code login: see [Install the mod](#install-the-mod).
 1. `walkie-gateway serve --pair` starts the gateway in pairing mode, once you press Enter.
 
-**Which login.** The first time, it's the folder that `CLAUDE_CONFIG_DIR` points at, or `~/.claude` when it isn't set. The command prints it before it downloads or changes anything. To choose another, add `--login ~/.claude-personal`. If Firstmate runs on another login, name that one. Once a login is set up, later runs keep the logins you have and add another only when you name it.
+**Which login.** The first time, it's the folder that `CLAUDE_CONFIG_DIR` points at, or `~/.claude` when it isn't set. The command prints it before it downloads or changes anything. To choose another, add `--login ~/.claude-work`. If Firstmate runs on another login, name that one. Once a login is set up, later runs keep the logins you have and add another only when you name it.
 
 **Running it again is safe.** A complete download isn't repeated, and an interrupted one carries on where it stopped. Deny lists, login names, and the current pairing stay. A paired phone keeps working until another one pairs.
 
@@ -118,7 +118,7 @@ Then open the app on the phone and tap **Update ready**: see [Update the app](us
 Name each Claude Code login whose sessions may connect. A login is the folder that `CLAUDE_CONFIG_DIR` points at, or `~/.claude` when it isn't set. Nothing is installed into a login you don't name.
 
 ```sh
-uv run --project gateway walkie-gateway install --login ~/.claude --login ~/.claude-personal
+uv run --project gateway walkie-gateway install --login ~/.claude --login ~/.claude-work
 ```
 
 It prints each folder it installed into. Each gets a read-only copy of the mod, not a link to this checkout, so editing or switching branches here doesn't change what your sessions run. Sessions started after that load the mod by themselves. A session that was already running needs `/reload-plugins` typed once.
@@ -133,10 +133,10 @@ The removed login's own deny list and name stay in `connect.json`. If you name t
 
 ### Name each account
 
-The app groups sessions by login, and you hear the login's name with each session's name. A login goes by its folder's name: `personal` for `~/.claude-personal`, and `default` for `~/.claude`. To give a login the name you know it by, such as the account it signs in to:
+The app groups sessions by login, and you hear the login's name with each session's name. A login goes by its folder's name: `work` for `~/.claude-work`, and `default` for `~/.claude`. To give a login the name you know it by, such as the account it signs in to:
 
 ```sh
-uv run --project gateway walkie-gateway install --name-login ~/.claude work
+uv run --project gateway walkie-gateway install --name-login ~/.claude main
 ```
 
 A name is up to 40 letters, digits, spaces, dots, dashes, or underscores. It stays across installs until you give the login another one. Sessions pick up a new name when they start, or after `/reload-plugins`.
@@ -151,9 +151,9 @@ The deny list lives only in your own `connect.json`, never in this repository, a
 
 ```sh
 # Denied on every login:
-uv run --project gateway walkie-gateway install --login ~/.claude --login ~/.claude-personal --deny some-private-repo
+uv run --project gateway walkie-gateway install --login ~/.claude --login ~/.claude-work --deny some-private-repo
 # Denied on one login only:
-uv run --project gateway walkie-gateway install --login ~/.claude --login ~/.claude-personal --deny-on ~/.claude-personal another-org
+uv run --project gateway walkie-gateway install --login ~/.claude --login ~/.claude-work --deny-on ~/.claude-work another-org
 ```
 
 A name stays denied until you take it off the list it's on:
@@ -162,7 +162,7 @@ A name stays denied until you take it off the list it's on:
 # Off the list for every login:
 uv run --project gateway walkie-gateway install --allow some-private-repo
 # Off one login's own list:
-uv run --project gateway walkie-gateway install --allow-on ~/.claude-personal another-org
+uv run --project gateway walkie-gateway install --allow-on ~/.claude-work another-org
 ```
 
 The mod reads the file when a session starts, so start new sessions, or type `/reload-plugins` in running ones.

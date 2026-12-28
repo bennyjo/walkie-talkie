@@ -5,7 +5,7 @@ This page covers a call from start to end, choosing a mic, updating the app, swi
 ## Start a call
 
 1. Plug in the receiver, and connect the earbuds. To use another mic, choose it under **Mic** in the app first: see [Choose a mic](#choose-a-mic).
-1. Open the app. It lists the live sessions in groups, one for each Claude Code login, under a heading such as **Work account** or **Personal account**. Within a group, the session with the latest prompt comes first. Each session is a card with its name, and under it where the folder is and when the session last took a prompt. When two sessions look the same, their cards add a short ID. A session goes by its folder's name, except in a Firstmate secondmate home, which goes by the secondmate it declares, such as "secondmate walkie". The main Firstmate goes by its folder's name, "firstmate". The app, the fingerprint prompt, and what you hear all name the session the same way, with its account, such as "secondmate walkie on the personal account". To name a login, see [Name each account](setup.md#name-each-account).
+1. Open the app. It lists the live sessions in groups, one for each Claude Code login, under a heading such as **Default account** or **Work account**. Within a group, the session with the latest prompt comes first. Each session is a card with its name, and under it where the folder is and when the session last took a prompt. When two sessions look the same, their cards add a short ID. A session goes by its folder's name, except in a Firstmate secondmate home, which goes by the secondmate it declares, such as "secondmate docs". The main Firstmate goes by its folder's name, "firstmate". The app, the fingerprint prompt, and what you hear all name the session the same way, with its account, such as "api-server on the work account". To name a login, see [Name each account](setup.md#name-each-account).
 1. Tap the session you want to talk to, allow the microphone and notifications the first time, and touch the fingerprint sensor. The prompt names the session you tapped. You hear "You're talking to" and its name, and the app shows it under **Talking to**.
 1. Lock the phone, and talk.
 
@@ -78,7 +78,7 @@ Android's Advanced Protection can turn off **Allow from this source**. The app c
 
 ## Switch sessions
 
-You can move the call to another session without stopping it, in the app or by voice. The mod must run in that session too, so it's in the app's list. Sessions on different logins work the same way, so you can switch between a session on your work login and one on your personal login.
+You can move the call to another session without stopping it, in the app or by voice. The mod must run in that session too, so it's in the app's list. Sessions on different logins work the same way, so you can switch between them.
 
 Like starting a call, a switch takes your fingerprint, and the fingerprint signs that one session. The session you leave is let go as at **End call**: messages still in its queue are dropped, and you hear that they were. A turn already running there carries on, and nobody hears its reply.
 
@@ -94,7 +94,7 @@ If you cancel the fingerprint, nothing moves: you hear "Not switched" and the na
 
 ### By voice
 
-1. Say **switch session** to go to the only other session, or **switch to** and the session's name, with or without its account, such as "switch to secondmate walkie" or "switch to firstmate personal".
+1. Say **switch session** to go to the only other session, or **switch to** and the session's name, with or without its account, such as "switch to api-server" or "switch to api-server work".
 1. You hear "To switch to" and the session's name, and a notification says something is waiting for your fingerprint. Open the app: it asks "Switch to" and the name. Tap **Confirm with fingerprint** and touch the sensor, or tap **Not now**.
 1. You hear "You're talking to" and the name of the session you're now talking to.
 
@@ -104,7 +104,7 @@ A spoken switch alone moves nothing.
 | --- | --- |
 | **switch session** with more than one other session | You hear "Which session?" and their names. Say **switch to** and one of them |
 | **switch session** with no other session | You hear that there's no other session to switch to |
-| **switch to** and a name that matches no other session's whole name, such as "switch to the main branch", "switch to personal", or "switch to main" on a session in a folder called main | It's not a switch. Your words go to the session as an ordinary prompt |
+| **switch to** and a name that matches no other session's whole name, such as "switch to the main branch", "switch to work", or "switch to main" on a session in a folder called main | It's not a switch. Your words go to the session as an ordinary prompt |
 | **yes** or **no** before the fingerprint | The switch is withdrawn, and you hear "Not switched". The word doesn't reach the session you're on |
 | Anything else before the fingerprint, or tap an earbud | The switch is withdrawn, and nothing moves. Your words, even "yeah" or "okay", go to the session you're on |
 | A front desk's reply that asks for a yes plays before the fingerprint | The switch is withdrawn, so your next **yes** answers the reply |
@@ -327,7 +327,7 @@ The app's screen shows the routes, which mic channels carry sound, the round tri
 
 ## Voices
 
-During a call, tap **Voice** in the app to pick a voice for the session you're talking to. Each session keeps its own, so Firstmate can speak as Emma and a secondmate as Isabella, and when you switch sessions, **Voice** shows the voice of the session you switched to. All of them come with the Kokoro model. A session you haven't picked a voice for has the default: Bella and Sarah, or, after an upgrade, the one voice you'd picked for every session before. The gateway remembers each choice in its state folder by the session's login and folder, so it holds after you restart the gateway, or Claude Code in that folder. Two sessions in the same folder on the same login share a voice. A new voice takes effect from the next reply.
+During a call, tap **Voice** in the app to pick a voice for the session you're talking to. Each session keeps its own, so one session can speak as Emma and another as Isabella, and when you switch sessions, **Voice** shows the voice of the session you switched to. All of them come with the Kokoro model. A session you haven't picked a voice for has the default: Bella and Sarah, or, after an upgrade, the one voice you'd picked for every session before. The gateway remembers each choice in its state folder by the session's login and folder, so it holds after you restart the gateway, or Claude Code in that folder. Two sessions in the same folder on the same login share a voice. A new voice takes effect from the next reply.
 
 The gateway's own notices, such as "Paused." or "It's in the queue.", speak in the voice of the session they're about, after a short rising tone from the phone. A notice about no session, such as "No session is connected.", speaks in the default voice. Only notices get that tone, so a reply that says "Paused." on its own plays without it. The tone marks where a notice starts, not where it ends: a notice is a sentence or two, and anything after it may be a reply. A new voice takes effect for notices at once.
 
